@@ -305,12 +305,19 @@ object Engraver {
             for (staff in 0..1) {
                 val usual = if (staff == 0) Clef.TREBLE else Clef.BASS
                 val own = song.marks.filter { it.staff == staff && it.sort == Sort.CLEF }.sortedBy { it.beat }
-                for (m in song.marks) if (m.staff == staff && m.sort == Sort.OCTAVE && m.end > m.beat) octaves[staff] += Octave(m.beat, m.end, when (m.text) {
-                    "8va" -> 7
-                    "8vb" -> -7
-                    "15ma" -> 14
-                    else -> -14
-                })
+                for (m in song.marks.filter { it.staff == staff && it.sort == Sort.OCTAVE && it.end > it.beat }.sortedBy { it.beat }) {
+                    val shift = when (m.text) {
+                        "8va" -> 7
+                        "8vb" -> -7
+                        "15ma" -> 14
+                        else -> -14
+                    }
+                    // Some scores write the sign again for every chord. One line goes on over the rests between them.
+                    val last = octaves[staff].lastOrNull()
+                    val goesOn = last?.shift == shift && notes.indices.none { staves[it] == staff && starts[it] > last.to - TINY && starts[it] < m.beat - TINY }
+                    if (last != null && goesOn && m.beat - last.to <= 4) octaves[staff][octaves[staff].lastIndex] = Octave(last.from, maxOf(last.to, m.end), shift)
+                    else octaves[staff] += Octave(m.beat, m.end, shift)
+                }
                 if (own.isNotEmpty()) {
                     if (own[0].beat > TINY) clefs[staff] += 0.0 to usual
                     for (m in own) (if (m.text == "bass") Clef.BASS else Clef.TREBLE).let { if (clefs[staff].lastOrNull()?.second != it) clefs[staff] += m.beat to it }
