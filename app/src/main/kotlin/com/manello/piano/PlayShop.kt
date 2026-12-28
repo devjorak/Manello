@@ -15,6 +15,7 @@ import com.android.billingclient.api.BillingResult
 import com.android.billingclient.api.PendingPurchasesParams
 import com.android.billingclient.api.ProductDetails
 import com.android.billingclient.api.Purchase
+import com.android.billingclient.api.PurchasesUpdatedListener
 import com.android.billingclient.api.QueryProductDetailsParams
 import com.android.billingclient.api.QueryPurchasesParams
 import com.manello.piano.ui.Shop
@@ -38,8 +39,30 @@ class PlayShop(context: Context, private val library: Library, private val scope
     private var product by mutableStateOf<ProductDetails?>(null)
     private var isConnecting = false
 
-    private val client: BillingClient = BillingClient.newBuilder(context)
-        .setListener { result, purchases -> scope.launch { bought(result, purchases) } }
+    /**
+     * What Play answers to. Play holds on to it for a while after [close], and must not hold on to the
+     * whole app with it, whose piano sounds are large.
+     */
+    private class Ear(@Volatile var shop: PlayShop?) : PurchasesUpdatedListener, BillingClientStateListener {
+        fun tell(what: PlayShop.() -> Unit) {
+            val shop = shop ?: return
+            shop.scope.launch { shop.what() }
+        }
+
+        override fun onPurchasesUpdated(result: BillingResult, purchases: List<Purchase>?) = tell { bought(result, purchases) }
+
+        override fun onBillingSetupFinished(result: BillingResult) = tell {
+            isConnecting = false
+            if (result.responseCode == BillingResponseCode.OK) look(false) else Log.i("Manello", "No shop: ${result.debugMessage}")
+        }
+
+        override fun onBillingServiceDisconnected() = tell { isConnecting = false }
+    }
+
+    private val ear = Ear(this)
+
+    private val client: BillingClient = BillingClient.newBuilder(context.applicationContext)
+        .setListener(ear)
         .enablePendingPurchases(PendingPurchasesParams.newBuilder().enableOneTimeProducts().build())
         .enableAutoServiceReconnection()
         .build()
@@ -49,34 +72,24 @@ class PlayShop(context: Context, private val library: Library, private val scope
         if (client.isReady) return look(false)
         if (isConnecting) return
         isConnecting = true
-        client.startConnection(object : BillingClientStateListener {
-            override fun onBillingSetupFinished(result: BillingResult) {
-                scope.launch {
-                    isConnecting = false
-                    if (result.responseCode == BillingResponseCode.OK) look(false) else Log.i("Manello", "No shop: ${result.debugMessage}")
-                }
-            }
-
-            override fun onBillingServiceDisconnected() {
-                scope.launch { isConnecting = false }
-            }
-        })
+        client.startConnection(ear)
     }
 
     private fun look(isAsked: Boolean) {
+        val ear = ear
         val wanted = QueryProductDetailsParams.Product.newBuilder().setProductId(PRODUCT).setProductType(BillingClient.ProductType.INAPP).build()
         client.queryProductDetailsAsync(QueryProductDetailsParams.newBuilder().setProductList(listOf(wanted)).build()) { result, found ->
-            scope.launch {
-                if (result.responseCode != BillingResponseCode.OK) return@launch
+            ear.tell {
+                if (result.responseCode != BillingResponseCode.OK) return@tell
                 product = found.productDetailsList.firstOrNull()
                 price = product?.offer()?.formattedPrice
             }
         }
         client.queryPurchasesAsync(QueryPurchasesParams.newBuilder().setProductType(BillingClient.ProductType.INAPP).build()) { result, purchases ->
-            scope.launch {
+            ear.tell {
                 if (result.responseCode != BillingResponseCode.OK) {
                     if (isAsked) say("Can't reach Google Play", "Check your connection and try again.")
-                    return@launch
+                    return@tell
                 }
                 val paid = purchases.filter { PRODUCT in it.products && it.purchaseState == Purchase.PurchaseState.PURCHASED }
                 paid.forEach(::acknowledge)
@@ -145,7 +158,10 @@ class PlayShop(context: Context, private val library: Library, private val scope
         library.isClean = value
     }
 
-    fun close() = client.endConnection()
+    fun close() {
+        ear.shop = null
+        client.endConnection()
+    }
 
     companion object {
         /** The product as it is called in the Play Console. */
