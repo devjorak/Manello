@@ -199,6 +199,18 @@ class PlaySongTest {
         }
     }
 
+    @Test fun theHardestPieceOpensAndPlays() {
+        val began = System.currentTimeMillis()
+        open("La Campanella")
+        waitForVerdict("Possible")
+        Log.i("Manello", "La Campanella opened in ${System.currentTimeMillis() - began} ms")
+        compose.runOnUiThread { if (model.isFollowing) model.follow(false) }
+        for ((i, second) in listOf(6.0, 131.0, 240.0).withIndex()) {
+            compose.runOnUiThread { model.seek(second) }
+            picture("campanella-$i")
+        }
+    }
+
     @Test fun aPhoneOnItsSideShowsBothHands() {
         open("Für Elise")
         waitForVerdict("Possible")

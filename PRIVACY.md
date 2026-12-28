@@ -2,7 +2,7 @@
 
 Manello does not collect, send or share any data. It has no accounts, ads or analytics.
 
-If you buy the removal of the watermark, Google Play handles the payment under [Google's privacy policy](https://policies.google.com/privacy). Manello only learns from Google Play whether this purchase was made, and keeps that answer on your device. It never sees your name or how you paid.
+If you buy the removal of the watermark, Google Play handles the payment under [Google's privacy policy](https://policies.google.com/privacy). Manello only learns from Google Play whether this purchase was made, and keeps that answer on your device. It never sees your name or how you paid. The internet access that Android lists for Manello belongs to this payment component of Google, which may also send Google technical data about how the payment went.
 
 If you connect a piano by Bluetooth, Manello looks for pianos nearby and remembers the address of the one you chose, on your device only, so that it can connect again. It does not work out where you are. Android 11 and older ask for the location permission before any app may look for Bluetooth devices.
 
