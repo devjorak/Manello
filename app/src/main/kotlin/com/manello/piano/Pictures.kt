@@ -15,13 +15,18 @@ fun plain(text: String) = Normalizer.normalize(text.trim().lowercase(), Normaliz
 
 /** The pictures behind the music: scenes, composers, and one of the user's own. */
 class Pictures(private val context: Context) {
+    /** The middle of a face, and its height from hair to chin, as parts of the width and height of the picture. */
+    class Face(val x: Float, val y: Float, val size: Float)
+
     /** One of [words] is in every way to write a composer's name. Scenes have none. */
-    class Entry(val id: String, val name: String, val words: List<String>, val credit: String) {
+    class Entry(val id: String, val name: String, val words: List<String>, val credit: String, val face: Face?) {
         val isComposer get() = words.isNotEmpty()
     }
 
     val all: List<Entry> = context.assets.open("pictures/index.tsv").bufferedReader().useLines { lines ->
-        lines.filter { it.isNotEmpty() }.map { it.split('\t') }.map { Entry(it[0], it[1], it[2].split(',').filter(String::isNotEmpty), it[3]) }.toList()
+        lines.filter { it.isNotEmpty() }.map { it.split('\t') }.map { (id, name, words, credit, face) ->
+            Entry(id, name, words.split(',').filter(String::isNotEmpty), credit, face.split(',').mapNotNull(String::toFloatOrNull).takeIf { it.size == 3 }?.let { (x, y, size) -> Face(x, y, size) })
+        }.toList()
     }
     private val scenes = all.filter { !it.isComposer }
 

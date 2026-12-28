@@ -1,6 +1,7 @@
 package com.manello.piano.ui
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
@@ -233,6 +234,9 @@ fun SongScreen(
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().height(if (short || narrow) 48.dp else 64.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onBack) { Icon(Icons.Back, "Back to songs", tint = Palette.Ivory) }
+                if (!narrow && LocalPictures.current?.faceIn(picture) != null) {
+                    Portrait(picture, "", Modifier.padding(end = 12.dp).size(36.dp).clip(CircleShape).border(1.dp, Palette.Gold, CircleShape))
+                }
                 Column(Modifier.weight(1f)) {
                     Text(song.title, style = MaterialTheme.typography.titleMedium, color = Palette.Ivory, maxLines = 1, overflow = TextOverflow.Ellipsis)
                     if (!short && !narrow && song.about.isNotEmpty()) {
@@ -270,7 +274,7 @@ fun SongScreen(
                             song.scene, { transport.time }, transport::seek, transport::press, transport::lift,
                             Modifier.weight(1f).fillMaxWidth(),
                             hands = { transport.hands() ?: song.scene.hands(transport.time) },
-                            held = { transport.held }, wanted = { transport.wanted },
+                            held = { transport.held }, wanted = { transport.wanted }, picture = picture, pictureStrength = pictureStrength,
                         )
                     }
                 }

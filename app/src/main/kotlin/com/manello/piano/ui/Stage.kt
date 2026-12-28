@@ -111,6 +111,9 @@ fun Stage(
     window: ((Double) -> Pair<Double, Double>)? = null,
     /** Somebody plays on the glass or on a piano, so the keys get more room than the notes. */
     isPlaying: Boolean = false,
+    /** Shown where the notes fall, if it is a composer. */
+    picture: String? = null,
+    pictureStrength: Float = 0.5f,
 ) {
     val text = rememberTextMeasurer(cacheSize = 64)
     val touched = remember { mutableStateMapOf<Int, Int>() }
@@ -131,6 +134,8 @@ fun Stage(
         fun frontAt(view: Pair<Double, Double>) = minOf(keyPx, (widthPx / view.second * KEY_LENGTH).toFloat())
 
         val ahead = lookAhead(top)
+
+        ComposerBehind(picture, pictureStrength, Modifier.fillMaxWidth().height(top))
 
         val now by rememberUpdatedState(time)
         val seek by rememberUpdatedState(onSeek)
