@@ -49,6 +49,7 @@ import com.manello.core.Rule
 import com.manello.core.PlayedNote
 import com.manello.core.Score
 import com.manello.core.TempoMap
+import kotlin.math.floor
 
 /** Where the music plays, as a part of the width. */
 private const val PLAYHEAD = 0.3f
@@ -394,7 +395,13 @@ private class SheetBrush(private val text: TextMeasurer, private val font: FontF
         val to = Offset(origin + s(r.x2), y + s(r.y2))
         when (r.line) {
             Line.PLAIN -> drawLine(Palette.Ink, from, to, space * 0.14f)
-            Line.DASHED -> drawLine(Palette.Ink, from, to, space * 0.14f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(space * 0.7f, space * 0.5f)))
+            Line.DASHED -> {
+                // An octave line can go on for many bars. Only the dashes in sight are drawn.
+                val step = space * 1.2f
+                val begin = if (from.x < -step) from.x + floor(-from.x / step) * step else from.x
+                val end = minOf(to.x, size.width + step)
+                if (end > begin || from.x == to.x) drawLine(Palette.Ink, Offset(begin, from.y), Offset(end, to.y), space * 0.14f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(space * 0.7f, space * 0.5f)))
+            }
             Line.WAVE -> {
                 path.reset()
                 path.moveTo(from.x, from.y)
