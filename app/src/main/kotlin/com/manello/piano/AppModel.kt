@@ -2,6 +2,7 @@ package com.manello.piano
 
 import android.app.Application
 import android.net.Uri
+import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -122,6 +123,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
             } catch (e: SongFormatException) {
                 fail(e.message ?: "This file could not be read.")
             } catch (e: Exception) {
+                Log.w("Manello", "Could not open $title", e)
                 fail("Something in this file could not be read.")
             }
         }

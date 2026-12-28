@@ -25,6 +25,12 @@ class PlaySongTest {
 
     private val model get() = ViewModelProvider(compose.activity)[AppModel::class.java]
 
+    private fun waitForVerdict(text: String) = try {
+        compose.waitUntilAtLeastOneExists(hasText(text), 30_000)
+    } catch (e: Throwable) {
+        throw AssertionError("No \"$text\" on screen ${model.screen}, message ${model.message}, choice ${model.choice}", e)
+    }
+
     private fun open(title: String) {
         compose.onNode(hasScrollAction()).performScrollToNode(hasText(title))
         compose.onNodeWithText(title).performClick()
@@ -32,7 +38,7 @@ class PlaySongTest {
 
     @Test fun demoPlaysAndTimeMoves() {
         open("Ode to Joy")
-        compose.waitUntilAtLeastOneExists(hasText("Possible"), 30_000)
+        waitForVerdict("Possible")
         // The screen redraws for as long as the song plays, so drive the clock by hand.
         compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription("Play").performClick()
@@ -49,7 +55,7 @@ class PlaySongTest {
 
     @Test fun impossibleSongSaysSo() {
         open("Three Hands Needed")
-        compose.waitUntilAtLeastOneExists(hasText("Not possible"), 30_000)
+        waitForVerdict("Not possible")
     }
 
     @Test fun midiFileOpensAndIsKept() {
@@ -58,7 +64,7 @@ class PlaySongTest {
         val file = File(compose.activity.cacheDir, "My test chord.mid")
         file.writeBytes("MThd".toByteArray() + byteArrayOf(0, 0, 0, 6, 0, 0, 0, 1, 0, 96) + "MTrk".toByteArray() + byteArrayOf(0, 0, 0, track.size.toByte()) + track)
         compose.runOnUiThread { model.open(Uri.fromFile(file)) }
-        compose.waitUntilAtLeastOneExists(hasText("Possible"), 30_000)
+        waitForVerdict("Possible")
         compose.runOnUiThread { model.home() }
         compose.waitUntilAtLeastOneExists(hasText("My test chord"), 5_000)
         assertEquals("My test chord", model.yours.first().title)
@@ -80,7 +86,7 @@ class PlaySongTest {
         )
         compose.runOnUiThread { model.open(Uri.fromFile(file)) }
         compose.waitUntilAtLeastOneExists(hasText("Sheet & song"), 30_000)
-        compose.waitUntilAtLeastOneExists(hasText("Possible"), 30_000)
+        waitForVerdict("Possible")
         val notes = (model.screen as AppModel.Screen.Playing).song.analysis.song.notes
         assertEquals(listOf(50, 66), notes.map { it.pitch }.sorted())
         compose.runOnUiThread { model.remove(model.yours.first().id) }
