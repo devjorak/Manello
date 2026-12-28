@@ -207,6 +207,7 @@ class PlaySongTest {
         compose.runOnUiThread { if (model.isFollowing) model.follow(false) }
         for ((i, second) in listOf(6.0, 131.0, 240.0).withIndex()) {
             compose.runOnUiThread { model.seek(second) }
+            Log.i("Manello", "At $second")
             picture("campanella-$i")
         }
     }
