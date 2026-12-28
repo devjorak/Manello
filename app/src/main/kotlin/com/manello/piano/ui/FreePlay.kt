@@ -110,24 +110,29 @@ fun FreePlayScreen(
                 whites = count.coerceIn(8, 52)
                 first = Math.round(centre - whites / 2.0).toInt().coerceIn(0, 52 - whites)
             }
+            val keyButtons = @Composable {
+                Pill {
+                    IconButton({ first = maxOf(0, first - 7) }, enabled = first > 0) { Icon(Icons.Previous, "Lower keys", tint = Palette.Ivory) }
+                    IconButton({ first = minOf(52 - whites, first + 7) }, enabled = first < 52 - whites) { Icon(Icons.Next, "Higher keys", tint = Palette.Ivory) }
+                }
+                Spacer(Modifier.width(8.dp))
+                Pill {
+                    IconButton({ zoom(whites + maxOf(2, whites / 4)) }, enabled = whites < 52) { Icon(Icons.Minus, "More keys", tint = Palette.Ivory) }
+                    IconButton({ zoom(whites - maxOf(2, whites / 5)) }, enabled = whites > 8) { Icon(Icons.Plus, "Bigger keys", tint = Palette.Ivory) }
+                }
+            }
+            val sheetHeight = if (short) (maxHeight * 0.28f).coerceIn(84.dp, 116.dp) else 190.dp
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().height(if (short) 48.dp else 60.dp), verticalAlignment = Alignment.CenterVertically) {
                     IconButton(leave) { Icon(Icons.Back, "Back to songs", tint = Palette.Ivory) }
-                    if (isWide || piano != null) {
-                        Text("Play the piano", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = Palette.Ivory, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    } else Spacer(Modifier.weight(1f))
-                    if (piano != null) {
-                        PianoBadge(piano)
+                    if (short && writing.isOn) {
+                        // Every line above the keys takes room from the hands.
+                        WritingControls(writing, Modifier.weight(1f), { finishing = true }) { if (piano == null) keyButtons() }
                     } else {
-                        Pill {
-                            IconButton({ first = maxOf(0, first - 7) }, enabled = first > 0) { Icon(Icons.Previous, "Lower keys", tint = Palette.Ivory) }
-                            IconButton({ first = minOf(52 - whites, first + 7) }, enabled = first < 52 - whites) { Icon(Icons.Next, "Higher keys", tint = Palette.Ivory) }
-                        }
-                        Spacer(Modifier.width(8.dp))
-                        Pill {
-                            IconButton({ zoom(whites + maxOf(2, whites / 4)) }, enabled = whites < 52) { Icon(Icons.Minus, "More keys", tint = Palette.Ivory) }
-                            IconButton({ zoom(whites - maxOf(2, whites / 5)) }, enabled = whites > 8) { Icon(Icons.Plus, "Bigger keys", tint = Palette.Ivory) }
-                        }
+                        if (isWide || piano != null) {
+                            Text("Play the piano", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = Palette.Ivory, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        } else Spacer(Modifier.weight(1f))
+                        if (piano != null) PianoBadge(piano) else keyButtons()
                     }
                     Spacer(Modifier.width(8.dp))
                     if (!writing.isOn) Surface(writing::start, shape = CircleShape, color = Palette.Gold, contentColor = Palette.Ink) {
@@ -141,7 +146,7 @@ fun FreePlayScreen(
                 }
                 if (writing.isOn) {
                     val sheet = writing.sheet
-                    Box(Modifier.fillMaxWidth().height(if (short) 116.dp else 190.dp)) {
+                    Box(Modifier.fillMaxWidth().height(sheetHeight)) {
                         SheetLine(
                             sheet.score, sheet.written.notes, sheet.written.song.tempo,
                             { (play.time - sheet.began).coerceIn(0.0, sheet.written.song.duration) }, musicFont, {}, Modifier.fillMaxSize(), playhead = 0.72f,
@@ -151,7 +156,7 @@ fun FreePlayScreen(
                             color = Palette.Ink, style = MaterialTheme.typography.titleSmall,
                         )
                     }
-                    WritingControls(writing) { finishing = true }
+                    if (!short) WritingControls(writing, Modifier.fillMaxWidth().background(Palette.Panel.copy(alpha = 0.92f)), { finishing = true })
                 } else if (piano == null && !short) {
                     Text(
                         "Touch the keys, or plug in a piano with a USB cable. The hands play along with you.",
@@ -178,8 +183,8 @@ private fun Pill(content: @Composable () -> Unit) =
     Row(Modifier.clip(CircleShape).background(Palette.Night.copy(alpha = 0.6f)), verticalAlignment = Alignment.CenterVertically) { content() }
 
 @Composable
-private fun WritingControls(writing: Writing, onDone: () -> Unit) {
-    Row(Modifier.fillMaxWidth().background(Palette.Panel.copy(alpha = 0.92f)).padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+private fun WritingControls(writing: Writing, modifier: Modifier, onDone: () -> Unit, more: @Composable () -> Unit = {}) {
+    Row(modifier.padding(horizontal = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(writing::undo, enabled = writing.hasNotes) { Icon(Icons.Undo, "Take back the last note", tint = Palette.Ivory) }
             FilterChip(false, { writing.changeMeter(Meter.entries[(writing.meter.ordinal + 1) % Meter.entries.size]) }, { Text("${writing.meter.label} time") })
@@ -194,6 +199,7 @@ private fun WritingControls(writing: Writing, onDone: () -> Unit) {
                 FilterChip(false, { writing.stretch(0.5) }, { Text("Shorter notes") }, enabled = writing.hasNotes)
             }
             FilterChip(false, writing::clear, { Text("Start over") }, enabled = writing.hasNotes)
+            more()
         }
         TextButton({ if (writing.hasNotes) onDone() else writing.stop() }) { Text(if (writing.hasNotes) "Done" else "Close", color = Palette.Gold) }
     }

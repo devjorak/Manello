@@ -22,6 +22,16 @@ Connect a digital piano or MIDI keyboard to the phone with a USB cable. The app 
 - in a song, "Wait for me" stops at each note until you play it. Notes, score and hands move with you. Choose "Practise left" or "Practise right" and the app plays the other hand.
 - in "Play the piano", the hands copy what you play and show a finger for every key. The app picks that finger from the keys you played, because a MIDI cable does not carry which finger you used.
 
+## Write sheet music by playing
+
+In "Play the piano", tap "Write sheet music" and play on the screen or on a connected piano. The notes appear as you play, as long as you held them. The app hears the beat by itself, or you can switch on the metronome. "Longer notes" and "Shorter notes" write the same rhythm at double or half the note lengths. Saved music opens like any other piece, and "Send" shares it as MusicXML for MuseScore and other notation apps.
+
+`Transcriber.kt` finds the beat, bars, key and note lengths. `MusicXmlWriter.kt` writes the file.
+
+## Background
+
+The button with the sliders changes the background picture and the background music. "Match the piece" shows the composer. Users can also pick their own photo and their own song. Background music plays on the first screen and in free play, and pauses in a piece.
+
 ## How it decides
 
 - `core/.../Fingering.kt` searches for the easiest fingering. Every step must obey the physical limits in `Hands.kt`: how far each pair of fingers stretches, how fast a finger can repeat and how fast a hand can move.
@@ -38,6 +48,7 @@ The comfort weights in `Hands.kt` were learned from about 6,800 finger numbers t
 - `app`: the Android app, written with Jetpack Compose.
 
 - `tools/hands`: models the hands in Blender without opening its window and writes `hand.bin`. Run `python model_hand.py OUT_DIR` with the `bpy`, `numpy` and `scikit-image` packages.
+- `tools/pictures`: draws the concert hall, candlelight and moonlight pictures in Blender, and prepares the portraits of the composers.
 - `tools/songs`: turns LilyPond's MIDI output into the songs of the app.
 
 `./gradlew :core:test :app:testDebugUnitTest` runs the tests. The app tests also save pictures of every screen in `app/build/screens`.
@@ -59,4 +70,5 @@ Play asks for a privacy policy link. [PRIVACY.md](PRIVACY.md) is written for tha
 - Piano sound: [Salamander Grand Piano](https://sfzinstruments.github.io/pianos/salamander) by Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), shortened and mixed to mono by the app
 - Music: typeset by volunteers of the [Mutopia Project](https://www.mutopiaproject.org), mostly CC0, some CC BY and CC BY-SA. `tools/songs/catalog.tsv` names the typesetter and licence of every piece. The song files marked CC BY-SA stay under that licence.
 - Music symbols: [Bravura](https://github.com/steinbergmedia/bravura) by Steinberg, [SIL Open Font License](app/src/main/assets/fonts/Bravura-OFL.txt)
+- Portraits of composers: paintings, drawings and photographs in the public domain, from Wikimedia Commons. `tools/pictures/portraits.tsv` lists each one with its artist and page.
 - Fingering costs: based on Parncutt, Sloboda, Clarke, Raekallio and Desain, "An Ergonomic Model of Keyboard Fingering for Melodic Fragments" (1997)
