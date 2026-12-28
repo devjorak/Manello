@@ -143,6 +143,13 @@ class ScreensTest {
         return LoadedSong(song.title, a, Engraver.engrave(a.song, a.fingering.notes), StageScene(a.fingering.notes, a.song.duration, keys = a.song.keySpans()), about = Demos.all.first { it.id == id }.composer)
     }
 
+    /** A song that comes with the app, with its stored fingering. */
+    private fun open(id: String): LoadedSong {
+        val songs = Songs(ApplicationProvider.getApplicationContext<android.content.Context>().assets, pictures)
+        val a = Analyzer.analyze(songs.open(id), HandSize.MEDIUM, songs.plan(id))
+        return LoadedSong(a.song.title, a, Engraver.engrave(a.song, a.fingering.notes), StageScene(a.fingering.notes, a.song.duration, keys = a.song.keySpans()), about = "Franz Liszt")
+    }
+
     private fun save(name: String) {
         compose.waitForIdle()
         val view = compose.activity.window.decorView
@@ -248,6 +255,16 @@ class ScreensTest {
         compose.onNodeWithText("Play again").performClick()
         assertEquals(0.0, t.time, 0.0)
         assertEquals(null, t.result)
+    }
+
+    @Test fun `the hardest song`() {
+        compose.setContent { Song(open("la-campanella"), FakeTransport(131.0)) }
+        save("campanella")
+    }
+
+    @Test @Config(qualifiers = LANDSCAPE) fun `the hardest song in landscape`() {
+        compose.setContent { Song(open("mazeppa"), FakeTransport(24.0)) }
+        save("mazeppa-landscape")
     }
 
     @Test @Config(qualifiers = TABLET) fun `song on a tablet`() { show("ode-tablet", "ode", 8.9) }

@@ -22,8 +22,8 @@ android {
         applicationId = "com.manello.piano"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
         resValue("string", "app_name", appName)
         buildConfigField("String", "APP_NAME", "\"$appName\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"

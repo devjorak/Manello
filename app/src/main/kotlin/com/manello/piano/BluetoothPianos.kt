@@ -33,6 +33,9 @@ import java.io.IOException
 @SuppressLint("MissingPermission") // [isAllowed] is checked before every use.
 class BluetoothPianos(private val context: Context, private val library: Library, private val onOpen: (MidiDeviceInfo) -> Unit) {
     private val main = Handler(Looper.getMainLooper())
+
+    /** Never cleared, because a piano that answers after the app was left still has to be closed. */
+    private val answers = Handler(Looper.getMainLooper())
     private val has = context.packageManager.hasSystemFeature(PackageManager.FEATURE_MIDI) && context.packageManager.hasSystemFeature(PackageManager.FEATURE_BLUETOOTH_LE)
     private val adapter = if (has) context.getSystemService(BluetoothManager::class.java)?.adapter else null
     private val midi = if (has) context.getSystemService(MidiManager::class.java) else null
@@ -149,7 +152,7 @@ class BluetoothPianos(private val context: Context, private val library: Library
                     onOpen(opened.info)
                 }
             }
-        }, main)
+        }, answers)
     }
 
     private fun stateOf(address: String) = if (address in links) NearPiano.State.CONNECTED else if (address in waiting) NearPiano.State.CONNECTING else NearPiano.State.NEAR

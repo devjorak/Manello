@@ -6,8 +6,8 @@ class KeySpan(val from: Double, val name: String?)
 /**
  * The key of every stretch between two changes of the key signature.
  *
- * The signature leaves open whether it is major or minor. The lowest note at the end tells, because pieces come home
- * to their first step. When it is neither one, or the notes do not fit the signature, the key has no name. Neither
+ * The signature leaves open whether it is major or minor. The chord at the end tells, or its lowest note, because pieces
+ * come home to their first step. When it is neither one, or the notes do not fit the signature, the key has no name. Neither
  * have stretches in the middle with a signature of their own, because those need not come home.
  */
 fun Song.keySpans(): List<KeySpan> {
@@ -29,8 +29,15 @@ fun Song.keySpans(): List<KeySpan> {
 
 private fun keyName(fifths: Int, notes: List<Note>): String? {
     val end = notes.maxOfOrNull { it.start } ?: return null
-    val home = notes.filter { it.end > end - 1e-3 }.minOf { it.pitch } % 12
+    val chord = notes.filter { it.end > end - 1e-3 }
+    val low = chord.minOf { it.pitch } % 12
     val major = Math.floorMod(fifths * 7, 12)
+    val tones = chord.map { Math.floorMod(it.pitch - major, 12) }.toSet()
+    val home = when {
+        tones == setOf(0, 4, 7) -> major
+        tones == setOf(0, 4, 9) -> (major + 9) % 12
+        else -> low
+    }
     val (steps, name) = when (home) {
         major -> MAJOR to "${MAJOR_NAMES.getOrNull(fifths + 7) ?: return null} major"
         (major + 9) % 12 -> MINOR to "${MINOR_NAMES.getOrNull(fifths + 7) ?: return null} minor"

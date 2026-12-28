@@ -15,13 +15,15 @@ It can't read notes from a PDF or a photo.
 
 MIDI files that were played by hand get a clean score: the app finds the bars, the key and simple note lengths. What you hear stays exactly what is in the file, with its timing, loudness and pedal.
 
-65 classical pieces come with the app, listed in `tools/songs/catalog.tsv`. Another 26 are written out in `Demos.kt` and `Tunes.kt`: tunes in the public domain, and pop pieces made for Manello.
+73 classical pieces come with the app, listed in `tools/songs/catalog.tsv`. They end with the hardest of Liszt in their original versions, such as La Campanella and Mazeppa. Another 26 are written out in `Demos.kt` and `Tunes.kt`: tunes in the public domain, and pop pieces made for Manello.
 
 Every piece also comes as "Easier" and "Easy", worked out by `Simplifier.kt`. Touch a falling note to give it another finger. The app checks that a hand can really do it and fits the other fingers around it.
 
+The score is engraved like a printed one: ties and slurs, beams, voices, cue-sized grace notes, tuplets, trills, dynamics, hairpins, octave lines and pedal signs. `Engraver.kt` lays it out. The pieces of the app carry all of this from their scores, and `Ornaments.kt` plays their trills, turns and staccato dots. Your own MIDI files are never changed that way.
+
 ## Play along on a real piano
 
-Connect a digital piano or MIDI keyboard to the phone with a USB cable. The app sounds the keys, and:
+Connect a digital piano or MIDI keyboard to the phone with a USB cable, or by Bluetooth with the plug button. The right, middle and left pedals work, half pedalling too, and the pedal can be turned around for keyboards that send it the wrong way. The app can also play a piece on the connected piano. The app sounds the keys, and:
 
 - in a song, "Wait for me" stops at each note until you play it. Notes, score and hands move with you. Choose "Practise left" or "Practise right" and the app plays the other hand.
 - in "Play the piano", the hands copy what you play and show a finger for every key. The app picks that finger from the keys you played, because a MIDI cable does not carry which finger you used.
@@ -43,6 +45,14 @@ The button with the brush opens three pages:
 ## Make a video
 
 "Make a video" in the options of a piece films it for TikTok, Shorts and Reels (9:16), YouTube (16:9), Instagram posts (4:5) or a square, up to 1080p and 60 pictures a second. `VideoPicture.kt` draws the pictures, and `VideoMaker.kt` turns them and the piano into an MP4 on the phone itself.
+
+## The watermark
+
+The app writes its name on the picture of a piece and into videos until the user buys "Remove the watermark", a one-time purchase through Google Play Billing (`PlayShop.kt`). For this to work, create a one-time product with the id `remove_watermark` in the Play Console, set its price and activate it. Purchases can only be tried in a build that came from Play, such as one on the internal testing track, with your account as a licence tester. A debug build without the product can switch the watermark on and off for free.
+
+## The name
+
+`appName` in `app/build.gradle.kts` is the name of the app everywhere, also in the watermark. The icon is an M.
 
 ## How it decides
 
@@ -81,7 +91,7 @@ Play asks for a privacy policy link. [PRIVACY.md](PRIVACY.md) is written for tha
 ## Credits
 
 - Piano sound: [Salamander Grand Piano](https://sfzinstruments.github.io/pianos/salamander) by Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), shortened and mixed to mono by the app
-- Music: typeset by volunteers of the [Mutopia Project](https://www.mutopiaproject.org), mostly CC0, some CC BY and CC BY-SA. `tools/songs/catalog.tsv` names the typesetter and licence of every piece. The song files marked CC BY-SA stay under that licence.
+- Music: typeset by volunteers of the [Mutopia Project](https://www.mutopiaproject.org) and by [Noctave](https://noctavepiano.com), mostly CC0, some CC BY and CC BY-SA. `tools/songs/catalog.tsv` names the typesetter and licence of every piece. The song files marked CC BY-SA stay under that licence.
 - Music symbols: [Bravura](https://github.com/steinbergmedia/bravura) by Steinberg, [SIL Open Font License](app/src/main/assets/fonts/Bravura-OFL.txt)
 - Portraits of composers: paintings, drawings and photographs in the public domain, from Wikimedia Commons. `tools/pictures/portraits.tsv` lists each one with its artist and page.
 - Fingering costs: based on Parncutt, Sloboda, Clarke, Raekallio and Desain, "An Ergonomic Model of Keyboard Fingering for Melodic Fragments" (1997)

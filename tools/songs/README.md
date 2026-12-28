@@ -5,8 +5,7 @@
    Put the MIDI file at `WORK/<id>/out.midi` and the notation at `WORK/<id>/notation.tsv`.
    Some scores don't play their repeats. Include `repeats.ily` too for fantasia-d-minor, fur-elise, gymnopedie-1, minuet-g,
    minuet-g-minor, musette, rondo-alla-turca and sonata-k545, and with `only-last` for pathetique-1 and moonlight-3.
-   Scores that call `\articulate` change their notes for MIDI. Put a file `articulate.ly` beside them with
-   `articulate = #(define-music-function (m) (ly:music?) m)`, so that the notation stays as printed.
+   Some scores call `\articulate`, which changes note lengths and drops signs. Take that call out first.
    A score that exists as MusicXML goes to `WORK/<id>/score.mxl` instead.
 3. `python tools/songs/pack.py WORK app/src/main/assets/songs` writes one track per hand, with the right tempo, and what the
    score prints around the notes (see `notation.py`).
