@@ -87,7 +87,9 @@ class ScreensTest {
 
     /** Read before drawing, so that no picture is still on its way. */
     private val pictures = Pictures(ApplicationProvider.getApplicationContext()).apply {
-        for (e in all) for (size in listOf(1200, 220)) load(e.id, size)
+        for (e in all) load(e.id, 220)
+        // The memory for pictures does not hold every portrait at full size.
+        for (e in all) if (!e.isComposer) load(e.id, 1200)
     }
 
     @Composable
@@ -115,7 +117,8 @@ class ScreensTest {
 
     @Composable
     private fun Song(song: LoadedSong, transport: Transport, details: Boolean = false) {
-        App { SongScreen(song, transport, musicFont, {}, {}, details, onWide = {}, picture = pictures.matching(song.about)) }
+        val picture = pictures.matching(song.about).also { pictures.load(it, 1200) }
+        App { SongScreen(song, transport, musicFont, {}, {}, details, onWide = {}, picture = picture) }
     }
 
     private fun show(name: String, id: String, time: Double, details: Boolean = false): FakeTransport {
