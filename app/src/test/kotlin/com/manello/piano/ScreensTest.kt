@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import android.graphics.Canvas
 import androidx.activity.ComponentActivity
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -22,18 +23,25 @@ import com.manello.core.Demos
 import com.manello.core.Engraver
 import com.manello.core.Hand
 import com.manello.core.HandSize
+import com.manello.core.KeyPress
 import com.manello.core.LiveHands
+import com.manello.core.Meter
+import com.manello.core.Transcriber
 import com.manello.piano.ui.FreePlay
 import com.manello.piano.ui.FreePlayScreen
 import com.manello.piano.ui.Held
 import com.manello.piano.ui.HomeScreen
 import com.manello.piano.ui.LoadedSong
+import com.manello.piano.ui.LocalPictures
+import com.manello.piano.ui.LookChoices
+import com.manello.piano.ui.LookPanel
 import com.manello.piano.ui.ManelloTheme
 import com.manello.piano.ui.SongRow
 import com.manello.piano.ui.SongScreen
 import com.manello.piano.ui.StageScene
 import com.manello.piano.ui.Trail
 import com.manello.piano.ui.Transport
+import com.manello.piano.ui.Writing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
@@ -70,10 +78,20 @@ class ScreensTest {
         override fun lift(pitch: Int) = Unit
     }
 
+    /** Read before drawing, so that no picture is still on its way. */
+    private val pictures = Pictures(ApplicationProvider.getApplicationContext()).apply {
+        for (e in all) for (size in listOf(1200, 220)) load(e.id, size)
+    }
+
+    @Composable
+    private fun App(content: @Composable () -> Unit) = CompositionLocalProvider(LocalPictures provides pictures) { ManelloTheme(content) }
+
+    private val musicFont get() = FontFamily(Font("fonts/Bravura.otf", ApplicationProvider.getApplicationContext<android.content.Context>().assets))
+
     private fun load(id: String): LoadedSong {
         val song = Demos.all.first { it.id == id }.song()
         val a = Analyzer.analyze(song, HandSize.MEDIUM)
-        return LoadedSong(song.title, a, Engraver.engrave(a.song, a.fingering.notes), StageScene(a.fingering.notes, a.song.duration))
+        return LoadedSong(song.title, a, Engraver.engrave(a.song, a.fingering.notes), StageScene(a.fingering.notes, a.song.duration), about = Demos.all.first { it.id == id }.composer)
     }
 
     private fun save(name: String) {
@@ -90,8 +108,7 @@ class ScreensTest {
 
     @Composable
     private fun Song(song: LoadedSong, transport: Transport, details: Boolean = false) {
-        val assets = ApplicationProvider.getApplicationContext<android.content.Context>().assets
-        ManelloTheme { SongScreen(song, transport, FontFamily(Font("fonts/Bravura.otf", assets)), {}, {}, details) }
+        App { SongScreen(song, transport, musicFont, {}, {}, details, onWide = {}, picture = pictures.matching(song.about)) }
     }
 
     private fun show(name: String, id: String, time: Double, details: Boolean = false): FakeTransport {
@@ -104,9 +121,9 @@ class ScreensTest {
 
     @Test fun home() {
         compose.setContent {
-            ManelloTheme {
+            App {
                 HomeScreen(
-                    listOf(SongRow("1", "Moonlight Sonata", "moonlight.mid", true)), Songs(ApplicationProvider.getApplicationContext<android.content.Context>().assets).sections,
+                    listOf(SongRow("1", "Moonlight Sonata", "moonlight.mid", true, "moon")), Songs(ApplicationProvider.getApplicationContext<android.content.Context>().assets, pictures).sections,
                     {}, {}, {}, {}, {},
                 )
             }
@@ -143,22 +160,96 @@ class ScreensTest {
     }
 
     @Test @Config(qualifiers = LANDSCAPE) fun `free play`() {
-        compose.setContent { ManelloTheme { FreePlayScreen(FakePlay(null), {}) } }
+        compose.setContent { App { FreePlayScreen(FakePlay(null), FakeWriting(false), musicFont, {}, picture = "hall") } }
         save("free-play")
     }
 
+    @Test fun `free play held upright`() {
+        compose.setContent { App { FreePlayScreen(FakePlay(null), FakeWriting(false), musicFont, {}, picture = "candles") } }
+        save("free-play-portrait")
+    }
+
+    @Test @Config(qualifiers = LANDSCAPE) fun `writing sheet music`() {
+        val writing = FakeWriting(true)
+        compose.setContent { App { FreePlayScreen(FakePlay(null, 40.0), writing, musicFont, {}, picture = "hall") } }
+        save("writing")
+        compose.onNodeWithText("Done").performClick()
+        compose.onNodeWithText("Your sheet music").assertExists()
+        save("writing-done")
+        compose.onNodeWithText("Save").performClick()
+        assertEquals("", writing.saved)
+    }
+
+    @Test @Config(qualifiers = LANDSCAPE) fun `leaving with unsaved notes asks first`() {
+        var left = false
+        compose.setContent { App { FreePlayScreen(FakePlay(null), FakeWriting(true), musicFont, { left = true }) } }
+        compose.onNodeWithContentDescription("Back to songs").performClick()
+        compose.onNodeWithText("Your sheet music").assertExists()
+        assertTrue(!left)
+    }
+
+    @Test fun `background picture and music`() {
+        val look = FakeLook()
+        compose.setContent { App { LookPanel(look) {} } }
+        save("look")
+        compose.onNodeWithText("Candlelight").performClick()
+        assertEquals("candles", look.picture)
+        compose.onNodeWithText("Calm mix").performClick()
+        assertEquals(BackgroundMusic.MIX, look.music)
+    }
+
+    private class FakeLook : LookChoices {
+        override var picture by mutableStateOf(Pictures.AUTO)
+        override var pictureStrength by mutableStateOf(0.5f)
+        override fun choosePicture(id: String) { picture = id }
+        override fun changePictureStrength(value: Float) { pictureStrength = value }
+        override fun pickPicture() = Unit
+        override var music by mutableStateOf(BackgroundMusic.OFF)
+        override var musicVolume by mutableStateOf(0.5f)
+        override val musicName: String? = null
+        override val pieces = Songs(ApplicationProvider.getApplicationContext<android.content.Context>().assets).sections.flatMap { it.second }
+        override fun chooseMusic(id: String) { music = id }
+        override fun changeMusicVolume(value: Float) { musicVolume = value }
+        override fun pickMusic() = Unit
+    }
+
+    /** Somebody played the beginning of a piece. */
+    private class FakeWriting(override val isOn: Boolean) : Writing {
+        var saved: String? = null
+        override val meter = Meter.THREE
+        override val sheet: Recorder.Sheet = run {
+            val keys = if (!isOn) emptyList() else Demos.all.first { it.id == "carousel" }.song().notes.filter { it.start < 9 }
+                .map { KeyPress(it.pitch, it.start + 1, it.end + 0.95, 80, it.writtenFor ?: if (it.pitch < 62) Hand.LEFT else Hand.RIGHT, 1) }
+            val w = Transcriber.write("", keys, meter)
+            Recorder.Sheet(w, Engraver.engrave(w.song, w.notes), 1.0)
+        }
+        override val hasNotes = isOn
+        override val bpm = 80
+        override val isClicking = false
+        override fun start() = Unit
+        override fun stop() = Unit
+        override fun clear() = Unit
+        override fun undo() = Unit
+        override fun changeMeter(value: Meter) = Unit
+        override fun stretch(factor: Double) = Unit
+        override fun changeBpm(value: Int) = Unit
+        override fun click(on: Boolean) = Unit
+        override fun save(title: String) { saved = title }
+        override fun share(title: String) = Unit
+    }
+
     @Test fun `free play on a connected piano`() {
-        compose.setContent { ManelloTheme { FreePlayScreen(FakePlay("Digital Piano"), {}) } }
+        compose.setContent { App { FreePlayScreen(FakePlay("Digital Piano"), FakeWriting(false), musicFont, {}, picture = "moon") } }
         compose.onNodeWithText("Digital Piano").assertExists()
         save("free-play-connected")
     }
 
-    private class FakePlay(override val piano: String?) : FreePlay {
+    private class FakePlay(override val piano: String?, private val later: Double = 0.0) : FreePlay {
         private val live = LiveHands(HandSize.MEDIUM).apply { for (p in listOf(48, 60, 64, 67)) press(p, 80, 1.0) }
-        override val time = 1.3
+        override val time = 1.3 + later
         override val held = live.held().associate { it.note.pitch to Held(it.hand, it.finger) }
         override val trails = live.held().map { Trail(it.note.pitch, it.hand, it.finger, 1.0, null) }
-        override fun hands() = live.poses(time)
+        override fun hands() = live.poses(1.3)
         override fun window(smallest: Double) = 400.0 to smallest
         override fun press(pitch: Int) = Unit
         override fun lift(pitch: Int) = Unit

@@ -250,9 +250,15 @@ class FingeringSolver(
             if (left != 0 && l.isEmpty()) continue
             val r = rightGrips.getOrPut(right) { grips(slice, right, Hand.RIGHT, wide) }
             if (right != 0 && r.isEmpty()) continue
-            // Left hand above right hand, or hands threaded into each other.
-            val crossed = left != 0 && right != 0 && (runs > 2 || Integer.numberOfTrailingZeros(right) < Integer.numberOfTrailingZeros(left))
-            out += Share(l, r, left, right, if (crossed) 6.0 else 0.0)
+            // Left hand above right hand, or hands threaded into each other. Players only do that
+            // where the composer asks for it, and would sooner roll a chord.
+            var cost = 0.0
+            if (left != 0 && right != 0 && (runs > 2 || Integer.numberOfTrailingZeros(right) < Integer.numberOfTrailingZeros(left))) {
+                val asked = (0 until n).all { slice.written[it] == if (left shr it and 1 == 1) Hand.LEFT else Hand.RIGHT }
+                if (!asked && runs == 2 && n > 2) continue
+                cost = if (asked) 4.0 else 20.0
+            }
+            out += Share(l, r, left, right, cost)
         }
         return out
     }

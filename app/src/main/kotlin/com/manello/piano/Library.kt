@@ -23,6 +23,25 @@ class Library(private val context: Context) {
         get() = HandSize.entries.firstOrNull { it.name == settings.getString("handSize", null) } ?: HandSize.MEDIUM
         set(value) = settings.edit().putString("handSize", value.name).apply()
 
+    /** Which picture is behind the music, and how clearly it shows, from 0 to 1. */
+    var picture: String
+        get() = settings.getString("picture", null) ?: Pictures.AUTO
+        set(value) = settings.edit().putString("picture", value).apply()
+    var pictureStrength: Float
+        get() = settings.getFloat("pictureStrength", 0.55f)
+        set(value) = settings.edit().putFloat("pictureStrength", value).apply()
+
+    /** Music in the background. It is off until somebody wants it. */
+    var music: String
+        get() = settings.getString("music", null) ?: BackgroundMusic.OFF
+        set(value) = settings.edit().putString("music", value).apply()
+    var musicVolume: Float
+        get() = settings.getFloat("musicVolume", 0.5f)
+        set(value) = settings.edit().putFloat("musicVolume", value).apply()
+    var musicName: String?
+        get() = settings.getString("musicName", null)
+        set(value) = settings.edit().putString("musicName", value).apply()
+
     fun entries(): List<Entry> = try {
         val all = JSONArray(index.readText())
         List(all.length()) { i ->

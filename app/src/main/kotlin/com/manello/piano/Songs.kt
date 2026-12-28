@@ -8,17 +8,25 @@ import com.manello.core.Song
 import com.manello.piano.ui.SongRow
 
 /** The music that comes with the app. */
-class Songs(private val assets: AssetManager) {
+class Songs(private val assets: AssetManager, private val pictures: Pictures? = null) {
     private class Entry(val id: String, val section: String, val title: String, val composer: String, val typesetter: String, val licence: String, val folder: String)
 
     private val entries = assets.open("songs/index.tsv").bufferedReader().useLines { lines ->
         lines.filter { it.isNotEmpty() }.map { it.split('\t') }.map { Entry(it[0], it[1], it[2], it[3], it[4], it[5], it[6]) }.toList()
     }
 
+    private fun row(id: String, title: String, composer: String) = SongRow(id, title, composer, false, pictures?.matching(composer))
+
     /** Section titles with their songs, in the order to show them. */
     val sections: List<Pair<String, List<SongRow>>> =
-        listOf("Start here" to START.map { id -> Demos.all.first { it.id == id }.let { SongRow(it.id, it.title, it.composer, false) } }) +
-            entries.groupBy { it.section }.map { (section, songs) -> section to songs.map { SongRow(it.id, it.title, it.composer, false) } }
+        listOf("Start here" to START.map { id -> Demos.all.first { it.id == id }.let { row(it.id, it.title, it.composer) } }) +
+            entries.groupBy { it.section }.map { (section, songs) -> section to songs.map { row(it.id, it.title, it.composer) } }
+
+    /** Pieces that do well in the background. */
+    val calm: List<String> = entries.filter { it.section == "Calm" || it.id in CALM_TOO }.map { it.id }
+
+    /** Who wrote a piece that comes with the app. */
+    fun composer(id: String): String? = Demos.all.firstOrNull { it.id == id }?.composer ?: entries.firstOrNull { it.id == id }?.composer
 
     fun title(id: String): String? = Demos.all.firstOrNull { it.id == id }?.title ?: entries.firstOrNull { it.id == id }?.title
 
@@ -40,6 +48,7 @@ class Songs(private val assets: AssetManager) {
     }
 
     private companion object {
+        val CALM_TOO = listOf("gymnopedie-1", "clair-de-lune", "moonlight-1", "nocturne-9-2", "prelude-c-major")
         val START = listOf("ode", "carousel", "threehands")
     }
 }

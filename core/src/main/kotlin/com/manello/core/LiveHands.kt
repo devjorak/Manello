@@ -65,9 +65,10 @@ class LiveHands(private val size: HandSize) {
         private val direction = if (hand == Hand.RIGHT) 1.0 else -1.0
         private val elbow = direction * Keyboard.x(62) + 170.0
         private var last = Double.NaN
-        private val place = DoubleArray(3)
-        private val speed = DoubleArray(3)
+        private val place = DoubleArray(5)
+        private val speed = DoubleArray(5)
         private val tips = DoubleArray(15)
+        private val busy = DoubleArray(5)
 
         fun pose(time: Double): HandPose {
             val mine = recent.filter { it.hand == hand }
@@ -81,10 +82,10 @@ class LiveHands(private val size: HandSize) {
                 HandPoser.Palm(guess, Landing.palmY(keys.map { it.finger }, keys.map { it.height > Landing.DOWN }, poser), HandPoser.HEIGHT, yaw, Landing.roll(keys.map { it.finger })),
                 keys,
             )
-            val target = doubleArrayOf(goal.x, goal.y, goal.roll)
+            val target = doubleArrayOf(goal.x, goal.y, goal.roll, goal.height, goal.yaw - Landing.yaw(goal.x, elbow))
             val step = if (last.isNaN()) -1.0 else (time - last).coerceIn(0.0, 0.1)
             last = time
-            for (i in 0..2) {
+            for (i in place.indices) {
                 if (step < 0) {
                     place[i] = target[i]
                     continue
@@ -96,7 +97,7 @@ class LiveHands(private val size: HandSize) {
                 place[i] = target[i] + (off + pull * step) * fade
                 speed[i] = (speed[i] - STIFF * pull * step) * fade
             }
-            val palm = HandPoser.Palm(place[0], place[1], HandPoser.HEIGHT + minOf(20.0, abs(speed[0]) * 0.012), Landing.yaw(place[0], elbow), place[2])
+            val palm = HandPoser.Palm(place[0], place[1], place[3] + minOf(20.0, abs(speed[0]) * 0.012), Landing.yaw(place[0], elbow) + place[4], place[2])
             val pressed = BooleanArray(5)
             val quick = if (step < 0) 1.0 else 1 - Math.exp(-step * 45)
             for (f in 0..4) {
@@ -114,12 +115,13 @@ class LiveHands(private val size: HandSize) {
                     y = palm.y + poser.restY(f, palm)
                     z = Landing.hover(y)
                 }
+                busy[f] += ((if (key != null) 1.0 else 0.0) - busy[f]) * quick
                 // A key goes down at once. Everything else takes a moment.
                 val part = if (key != null) maxOf(quick, 0.6) else quick
                 for ((k, v) in doubleArrayOf(x, y, z).withIndex()) tips[f * 3 + k] += (v - tips[f * 3 + k]) * part
             }
             val shown = tips.copyOf()
-            Landing.separate(shown, pressed)
+            Landing.relax(poser, palm, shown, pressed, busy)
             return HandPose(poser, hand, palm, shown, pressed)
         }
     }

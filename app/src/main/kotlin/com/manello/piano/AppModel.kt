@@ -24,6 +24,7 @@ import com.manello.core.SongReader
 import com.manello.piano.ui.FreePlay
 import com.manello.piano.ui.Held
 import com.manello.piano.ui.LoadedSong
+import com.manello.piano.ui.LookChoices
 import com.manello.piano.ui.SongRow
 import com.manello.piano.ui.StageScene
 import com.manello.piano.ui.Trail
@@ -47,15 +48,31 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     class Choice(val song: Song, val fileName: String, val bytes: ByteArray)
 
     private val library = Library(app)
-    val songs = Songs(app.assets)
+    val pictures = Pictures(app)
+    val songs = Songs(app.assets, pictures)
     private val audio = AudioEngine(app)
     private var current: Song? = null
     private var currentId = ""
+
+    /** File names often say who wrote a piece. */
+    private val fileNames = HashMap<String, String>()
     private var work: Job? = null
     private val main = Handler(Looper.getMainLooper())
 
     /** What the player does, with fingers for it. */
-    private var live = LivePiano(library.handSize)
+    private var live = listen(library.handSize)
+    val recorder: Recorder = Recorder(audio, viewModelScope, { live.clock() }, ::saveSheet, ::shareSheet)
+
+    private fun listen(size: HandSize): LivePiano = LivePiano(size, { recorder.add(it) }, { recorder.lifted() })
+
+    private var isVisible = false
+    val music = BackgroundMusic(app, songs, library, audio, viewModelScope) { isVisible && screen !is Screen.Playing }
+
+    /** The picture behind the music, and how clearly it shows. */
+    var picture by mutableStateOf(library.picture)
+        private set
+    var pictureStrength by mutableStateOf(library.pictureStrength)
+        private set
     private val midi = MidiInput(app, object : MidiInput.Listener {
         override fun onKey(pitch: Int, velocity: Int) {
             // Sound first, straight from the cable.
@@ -74,6 +91,9 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         }
     })
 
+    /** False until the piano sounds are loaded. */
+    val isReady get() = audio.player != null
+
     override var piano by mutableStateOf<String?>(null)
         private set
 
@@ -83,10 +103,11 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         private set
     var message by mutableStateOf<Pair<String, String>?>(null)
         private set
-    var yours by mutableStateOf(rows())
+    var yours by mutableStateOf<List<SongRow>>(emptyList())
         private set
 
     init {
+        yours = rows()
         // Slow on some devices, so songs open without waiting for it.
         viewModelScope.launch {
             withContext(Dispatchers.IO) { audio.load { !isActive } }
@@ -109,7 +130,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         }
     }
 
-    private fun rows() = library.entries().map { SongRow(it.id, it.title, it.fileName, true) }
+    private fun rows() = library.entries().map { SongRow(it.id, it.title, it.fileName, true, pictures.matching(it.title + " " + it.fileName)) }
 
     // ---- Opening songs ----
 
@@ -139,6 +160,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     private suspend fun keep(song: Song, name: String, bytes: ByteArray, tracks: Set<Int>) {
         val entry = withContext(Dispatchers.IO) { library.add(song.title, name, tracks, bytes) }
         yours = rows()
+        fileNames[entry.id] = name
         analyze(song.withTracks(tracks), entry.id)
     }
 
@@ -149,6 +171,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
             return
         }
         val entry = library.entries().firstOrNull { it.id == id } ?: return
+        fileNames[id] = entry.fileName
         start(entry.title) {
             analyze(withContext(Dispatchers.Default) { SongReader.read(library.bytes(entry), entry.fileName).withTracks(entry.tracks) }, id)
         }
@@ -162,7 +185,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     fun changeHandSize(size: HandSize) {
         library.handSize = size
         live.close()
-        live = LivePiano(size)
+        live = listen(size)
         val song = current ?: return
         start(song.title) { analyze(song, currentId) }
     }
@@ -202,7 +225,10 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
             if (!isActive) throw CancellationException()
             library.keep(id, size, analysis.plan)
             val notes = analysis.fingering.notes
-            LoadedSong(song.title, analysis, Engraver.engrave(analysis.song, notes), StageScene(notes, analysis.song.duration, size))
+            LoadedSong(
+                song.title, analysis, Engraver.engrave(analysis.song, notes), StageScene(notes, analysis.song.duration, size),
+                about = songs.composer(id) ?: fileNames[id].orEmpty(),
+            )
         }
         audio.player?.load(loaded.analysis.fingering.notes)
         time = 0.0
@@ -213,6 +239,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         follower = null
         if (isFollowing) startFollower(loaded)
         screen = Screen.Playing(loaded)
+        music.refresh()
     }
 
     fun freePlay() {
@@ -221,9 +248,104 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
 
     fun home() {
         work?.cancel()
+        recorder.stop()
         stopPlaying()
         current = null
         screen = Screen.Home
+    }
+
+    // ---- Sheet music from playing ----
+
+    /** Keeps what was written down as one of the user's songs, and opens it. */
+    private fun saveSheet(title: String) {
+        viewModelScope.launch {
+            val name = title.trim().ifEmpty { "My music" }
+            val bytes = recorder.file(name)
+            recorder.stop()
+            start(name) {
+                val song = withContext(Dispatchers.Default) { SongReader.read(bytes, "$name.musicxml") }
+                keep(song, "Written by you", bytes, song.tracks.map { it.index }.toSet())
+            }
+        }
+    }
+
+    /** A file that other apps may read, waiting to be sent. */
+    var sending by mutableStateOf<Uri?>(null)
+        private set
+
+    fun sent() {
+        sending = null
+    }
+
+    private fun shareSheet(title: String) {
+        viewModelScope.launch {
+            val name = title.trim().ifEmpty { "My music" }
+            val bytes = recorder.file(name)
+            val app = getApplication<Application>()
+            val file = withContext(Dispatchers.IO) {
+                val folder = java.io.File(app.cacheDir, "sheets").apply { mkdirs() }
+                java.io.File(folder, name.map { if (it.isLetterOrDigit() || it in " -_") it else '_' }.joinToString("").take(60) + ".musicxml").apply { writeBytes(bytes) }
+            }
+            sending = androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".files", file)
+        }
+    }
+
+    // ---- Look and sound ----
+
+    val look = object : LookChoices {
+        override val picture get() = this@AppModel.picture
+        override val pictureStrength get() = this@AppModel.pictureStrength
+        override fun choosePicture(id: String) = this@AppModel.choosePicture(id)
+        override fun changePictureStrength(value: Float) = this@AppModel.changePictureStrength(value)
+        override fun pickPicture() {
+            picking = Picking.PICTURE
+        }
+
+        override val music get() = this@AppModel.music.choice
+        override val musicVolume get() = this@AppModel.music.volume
+        override val musicName get() = this@AppModel.music.ownName
+        override val pieces = songs.sections.flatMap { it.second }.filter { it.id != "threehands" }
+        override fun chooseMusic(id: String) = this@AppModel.music.choose(id)
+        override fun changeMusicVolume(value: Float) = this@AppModel.music.changeVolume(value)
+        override fun pickMusic() {
+            picking = Picking.MUSIC
+        }
+    }
+
+    /** A file the user is about to pick. */
+    enum class Picking { PICTURE, MUSIC }
+
+    var picking by mutableStateOf<Picking?>(null)
+
+    fun choosePicture(id: String) {
+        picture = id
+        library.picture = id
+    }
+
+    fun changePictureStrength(value: Float) {
+        pictureStrength = value
+        library.pictureStrength = value
+    }
+
+    fun ownPicture(uri: Uri) {
+        viewModelScope.launch {
+            try {
+                withContext(Dispatchers.IO) { pictures.keepOwn(uri) }
+                // The choice may already be "own". Going away and back shows the new one.
+                picture = Pictures.SKY
+                kotlinx.coroutines.yield()
+                choosePicture(Pictures.OWN)
+            } catch (e: Exception) {
+                Log.w("Manello", "Can't use this picture", e)
+                message = "Can't use this picture" to "Pick a photo or another picture file."
+            }
+        }
+    }
+
+    fun ownMusic(uri: Uri) {
+        viewModelScope.launch {
+            if (!music.keepOwn(uri)) message = "Can't play this file" to "Pick a sound file, such as an MP3."
+        }
     }
 
     fun say(title: String, text: String) {
@@ -433,17 +555,22 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     }
 
     fun onVisible() {
+        isVisible = true
         audio.start()
         midi.start()
+        music.refresh()
     }
 
     fun onHidden() {
+        isVisible = false
+        music.refresh()
         stopPlaying()
         midi.stop()
         audio.stop()
     }
 
     override fun onCleared() {
+        music.close()
         midi.stop()
         audio.stop()
         live.close()

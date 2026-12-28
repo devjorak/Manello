@@ -21,6 +21,10 @@ class AudioEngine(private val context: Context) {
     @Volatile var player: Player? = null
         private set
 
+    /** The same piano again, for music in the background. */
+    @Volatile var music: Player? = null
+        private set
+
     @Volatile private var running = false
     private var worker: Thread? = null
 
@@ -40,6 +44,7 @@ class AudioEngine(private val context: Context) {
         try {
             val samples = names.map { name -> pool.submit(Callable { if (cancelled()) null else decode(name) }) }.mapNotNull { it.get() }
             if (cancelled()) return
+            music = Player(samples, RATE)
             player = Player(samples, RATE)
             Log.i("Manello", "Loaded ${samples.size} of ${names.size} sounds in ${(System.nanoTime() - began) / 1_000_000} ms")
         } finally {
@@ -73,6 +78,7 @@ class AudioEngine(private val context: Context) {
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .build()
         val block = FloatArray(BLOCK)
+        val quiet = FloatArray(BLOCK)
         var written = 0L
         marks.clear()
         track = out
@@ -86,6 +92,10 @@ class AudioEngine(private val context: Context) {
                     p.render(block)
                     marks.addLast(Mark(written, before, if (p.isPlaying) p.speed / RATE else 0.0))
                     while (marks.size > 64) marks.pollFirst()
+                    music?.let { m ->
+                        m.render(quiet)
+                        for (i in block.indices) block[i] = (block[i] + quiet[i]).coerceIn(-1f, 1f)
+                    }
                 }
                 if (out.write(block, 0, BLOCK, AudioTrack.WRITE_BLOCKING) < 0) break
                 written += BLOCK

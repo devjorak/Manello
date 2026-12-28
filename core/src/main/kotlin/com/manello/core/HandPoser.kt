@@ -45,6 +45,20 @@ class HandPoser(size: HandSize) {
         }
     }
 
+    /** For every finger how far its tip is from its root, where 1 is a straight finger, and then its angle to the hand in degrees. */
+    internal fun strain(palm: Palm, tips: DoubleArray): DoubleArray {
+        val hand = turned(palm)
+        val wrist = wrist(palm)
+        val out = DoubleArray(10)
+        for (f in 0..4) {
+            val root = place(hand, model.heads[1 + f * 3], wrist)
+            val to = DoubleArray(3) { tips[f * 3 + it] - root[it] }
+            out[f] = norm(to) / lengths[f].sum()
+            out[5 + f] = (atan2(to[0], to[1]) - palm.yaw) * 180 / PI
+        }
+        return out
+    }
+
     // Turned with the forearm, knuckles a little higher than the wrist.
     private fun turned(palm: Palm) = turn(palm.yaw, PITCH, palm.roll)
 
@@ -59,6 +73,8 @@ class HandPoser(size: HandSize) {
     }
 
     private val lengths = Array(5) { f -> DoubleArray(3) { distance(model.heads[1 + f * 3 + it], model.tails[1 + f * 3 + it]) * scale } }
+
+    private val reach = DoubleArray(5) { lengths[it].sum() }
 
     /** What a finger is asked to press: where the key lies, and how far in it may be touched. */
     class Key(val finger: Int, val x: Double, val near: Double, val far: Double, val height: Double)
@@ -76,11 +92,11 @@ class HandPoser(size: HandSize) {
             val dy = y - root[1]
             val dz = root[2] - key.height
             val flat = sqrt(dx * dx + dy * dy)
-            val short = maxOf(0.0, sqrt(flat * flat + dz * dz) - lengths[f].sum() * 0.985)
-            val cramped = maxOf(0.0, lengths[f].sum() * (if (f == 0) 0.72 else 0.36) - flat)
+            val short = maxOf(0.0, sqrt(flat * flat + dz * dz) - reach[f] * 0.97)
+            val cramped = maxOf(0.0, reach[f] * (if (f == 0) 0.72 else 0.4) - flat)
             val angle = (atan2(dx, dy) - palm.yaw) * 180 / PI
             val spread = maxOf(0.0, angle - SPREAD_OUT[f], SPREAD_IN[f] - angle)
-            val cost = short * short * 4 + cramped * cramped * 0.3 + spread * spread * 0.6 + (y - natural) * (y - natural) * 0.02 + angle * angle * 0.004
+            val cost = short * short * 4 + cramped * cramped * 0.3 + spread * spread * 0.9 + (y - natural) * (y - natural) * 0.02 + angle * angle * 0.004
             if (cost < least) {
                 least = cost
                 best = y
@@ -91,41 +107,80 @@ class HandPoser(size: HandSize) {
 
     fun touchY(palm: Palm, key: Key) = touch(palm, turned(palm), wrist(palm), key).first
 
-    /** Moves the hand from [start] to where all [keys] are easiest to hold at the same time. */
-    fun settle(start: Palm, keys: List<Key>): Palm {
+    /**
+     * Moves the hand from [start] to where all [keys] are easiest to hold at the same time. For
+     * wide chords that means more than a shift: the wrist sinks, turns and leans as well.
+     */
+    fun settle(start: Palm, keys: List<Key>): Palm = settled(start, keys).first
+
+    /** Like [settle], together with how uncomfortable the best place still is. */
+    fun settled(start: Palm, keys: List<Key>): Pair<Palm, Double> {
         fun strain(p: Palm): Double {
             val hand = turned(p)
             val wrist = wrist(p)
-            var sum = ((p.x - start.x) * (p.x - start.x) + (p.y - start.y) * (p.y - start.y)) * 0.03
+            val turned = (p.yaw - start.yaw) * 180 / PI
+            val leant = (p.roll - start.roll) * 180 / PI
+            val sunk = p.height - start.height
+            var sum = ((p.x - start.x) * (p.x - start.x) + (p.y - start.y) * (p.y - start.y)) * 0.03 +
+                sunk * sunk * 0.03 + turned * turned * 0.06 + leant * leant * 0.12
             for (k in keys) sum += touch(p, hand, wrist, k).second
             return sum
         }
         var best = start
         var least = strain(start)
-        var step = 16.0
-        while (step > 0.4) {
-            var moved = false
-            for ((dx, dy) in AROUND) {
-                val p = Palm(best.x + dx * step, best.y + dy * step, best.height, best.yaw, best.roll)
-                val s = strain(p)
-                if (s < least - 1e-9) {
-                    best = p
-                    least = s
-                    moved = true
+        // Most grips only need a shift. The rest is for the ones that stay hard.
+        for (moves in listOf(SHIFTS, SHIFTS + TURNS)) {
+            var step = 16.0
+            while (step > 0.4) {
+                var moved = false
+                for (m in moves) {
+                    val p = Palm(
+                        best.x + m[0] * step, best.y + m[1] * step, (best.height + m[2] * step).coerceIn(LOWEST, HIGHEST),
+                        (best.yaw + m[3] * step).coerceIn(start.yaw - MOST_TURN, start.yaw + MOST_TURN), (best.roll + m[4] * step).coerceIn(-MOST_LEAN, MOST_LEAN),
+                    )
+                    val s = strain(p)
+                    if (s < least - 1e-9) {
+                        best = p
+                        least = s
+                        moved = true
+                    }
                 }
+                if (!moved) step /= 2
             }
-            if (!moved) step /= 2
+            if (least < EASY) break
         }
-        return best
+        return best to least
+    }
+
+    /**
+     * Keeps fingertip [f] of [tips] where a finger of this hand can really be, neither longer than
+     * it is nor bent sideways too far. Returns by how many millimetres the tip had to come back.
+     */
+    fun restrain(f: Int, palm: Palm, tips: DoubleArray, pressing: Boolean): Double {
+        val root = place(turned(palm), model.heads[1 + f * 3], wrist(palm))
+        val dx = tips[f * 3] - root[0]
+        val dy = tips[f * 3 + 1] - root[1]
+        val dz = tips[f * 3 + 2] - root[2]
+        val flat = sqrt(dx * dx + dy * dy)
+        val slack = if (pressing) 12.0 else 3.0
+        val angle = atan2(dx, dy) - palm.yaw
+        val kept = angle.coerceIn((SPREAD_IN[f] - slack) * PI / 180, (SPREAD_OUT[f] + slack) * PI / 180)
+        val longest = reach[f] * if (pressing) 0.9995 else 0.96
+        val most = sqrt(maxOf(0.0, longest * longest - dz * dz))
+        val length = flat.coerceIn(minOf(reach[f] * (if (f == 0) 0.6 else 0.3), most), most)
+        if (kept == angle && length == flat) return 0.0
+        val x = root[0] + sin(kept + palm.yaw) * length
+        val y = root[1] + cos(kept + palm.yaw) * length
+        val back = sqrt((x - tips[f * 3]) * (x - tips[f * 3]) + (y - tips[f * 3 + 1]) * (y - tips[f * 3 + 1]))
+        tips[f * 3] = x
+        tips[f * 3 + 1] = y
+        return back
     }
 
     private fun bend(f: Int, first: Int, hand: DoubleArray, root: DoubleArray, target: DoubleArray, out: FloatArray): Double {
         val to = DoubleArray(3) { target[it] - root[it] }
         val wanted = norm(to)
-        // Joints and skin give a little when a finger stretches all the way, and the hand opens
-        // at its base for the outer two.
-        val give = (wanted / lengths[f].sum()).coerceIn(1.0, if (f == 0 || f == 4) 1.13 else 1.05)
-        val length = DoubleArray(3) { lengths[f][it] * give }
+        val length = lengths[f]
         val full = length.sum()
         val along = DoubleArray(3) { to[it] / wanted }
 
@@ -235,7 +290,19 @@ class HandPoser(size: HandSize) {
         /** How far fingers turn sideways with ease, in degrees from the line of the hand. */
         private val SPREAD_IN = doubleArrayOf(-72.0, -26.0, -14.0, -12.0, -8.0)
         private val SPREAD_OUT = doubleArrayOf(34.0, 14.0, 14.0, 20.0, 36.0)
-        private val AROUND = listOf(1.0 to 0.0, -1.0 to 0.0, 0.0 to 1.0, 0.0 to -1.0)
+
+        /** Ways to move a hand that looks for its place: along x and y, up, turning and leaning. */
+        private val SHIFTS = moves(1.0 to 0, 1.0 to 1)
+        private val TURNS = moves(0.6 to 2, 0.012 to 3, 0.006 to 4)
+        private fun moves(vararg ways: Pair<Double, Int>) =
+            ways.flatMap { (size, way) -> listOf(size, -size).map { s -> DoubleArray(5) { if (it == way) s else 0.0 } } }
+
+        /** Below this a grip needs no better place. */
+        private const val EASY = 6.0
+        private const val LOWEST = 20.0
+        private const val HIGHEST = 50.0
+        private const val MOST_TURN = 0.4
+        private const val MOST_LEAN = 0.2
 
         /** Height of the wrist above the keys. */
         const val HEIGHT = 36.0

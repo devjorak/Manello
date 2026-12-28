@@ -1,6 +1,8 @@
 package com.manello.piano
 
+import android.content.ClipData
 import android.content.Intent
+import android.content.pm.ActivityInfo
 import android.net.Uri
 import android.os.Bundle
 import android.view.WindowManager
@@ -11,17 +13,27 @@ import androidx.activity.compose.LocalActivity
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.viewModels
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.saveable.rememberSaveableStateHolder
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.withFrameNanos
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import com.manello.piano.ui.FreePlayScreen
 import com.manello.piano.ui.HomeScreen
+import com.manello.piano.ui.LocalPictures
+import com.manello.piano.ui.LookPanel
 import com.manello.piano.ui.ManelloTheme
 import com.manello.piano.ui.MessageDialog
 import com.manello.piano.ui.SongScreen
@@ -61,26 +73,41 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun App(model: AppModel) {
+private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provides model.pictures) {
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let(model::open) }
+    val picturePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? -> uri?.let(model::ownPicture) }
+    val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let(model::ownMusic) }
     val musicFont = remember { FontFamily(Font("fonts/Bravura.otf", context.assets)) }
+    var isLooking by rememberSaveable { mutableStateOf(false) }
+    var isWide by rememberSaveable { mutableStateOf(false) }
+    val isPhone = LocalConfiguration.current.smallestScreenWidthDp < 600
+    val screen = model.screen
+    val kept = rememberSaveableStateHolder()
 
-    when (val screen = model.screen) {
-        AppModel.Screen.Home -> HomeScreen(
+    // Free playing needs a wide piano, so a phone turns by itself. Pieces turn when asked.
+    Sideways(isPhone && (screen == AppModel.Screen.FreePlay || isWide && screen is AppModel.Screen.Playing))
+
+    when (screen) {
+        // Coming back from a piece, the list is where it was.
+        AppModel.Screen.Home -> kept.SaveableStateProvider("home") { HomeScreen(
             model.yours, model.songs.sections,
             // Phones disagree on the type of .mid and .mxl files, so every file can be picked.
             onOpenFile = { picker.launch(arrayOf("*/*")) },
             onFreePlay = model::freePlay,
             onOpen = model::open,
             onDelete = model::remove,
-            onAbout = { model.say("About Manello", context.assets.open("credits.txt").bufferedReader().use { it.readText() } + "\n" + model.songs.credits()) },
-        )
+            onAbout = { model.say("About Manello", context.assets.open("credits.txt").bufferedReader().use { it.readText() } + "\n" + model.pictures.credits() + "\n\n" + model.songs.credits()) },
+            onLook = { isLooking = true },
+            hero = model.pictures.behind(model.picture, "Manello").takeIf { model.picture != Pictures.AUTO } ?: "candles",
+        ) }
         AppModel.Screen.FreePlay -> {
-            BackHandler(onBack = model::home)
             KeepScreenOn()
             Animate(model)
-            FreePlayScreen(model.freePlay, model::home)
+            FreePlayScreen(
+                model.freePlay, model.recorder, musicFont, model::home, { isLooking = true },
+                model.pictures.behind(model.picture, "Free play").let { if (model.picture == Pictures.AUTO) "hall" else it }, model.pictureStrength,
+            )
         }
         is AppModel.Screen.Working -> {
             BackHandler(onBack = model::home)
@@ -90,12 +117,46 @@ private fun App(model: AppModel) {
             BackHandler(onBack = model::home)
             KeepScreenOn()
             Animate(model)
-            SongScreen(screen.song, model, musicFont, model::changeHandSize, model::home)
+            SongScreen(
+                screen.song, model, musicFont, model::changeHandSize, model::home,
+                onLook = { isLooking = true },
+                onWide = if (isPhone) ({ isWide = !isWide }) else null,
+                picture = model.pictures.behind(model.picture, screen.song.about + " " + screen.song.title), pictureStrength = model.pictureStrength,
+            )
         }
     }
 
+    if (isLooking) {
+        BackHandler { isLooking = false }
+        LookPanel(model.look) { isLooking = false }
+    }
     model.choice?.let { TrackPicker(it.song, model::choose, model::cancelChoice) }
     model.message?.let { (title, text) -> MessageDialog(title, text, model::dismissMessage) }
+
+    LaunchedEffect(model.picking) {
+        when (model.picking) {
+            AppModel.Picking.PICTURE -> picturePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            AppModel.Picking.MUSIC -> musicPicker.launch(arrayOf("audio/*", "application/ogg"))
+            null -> Unit
+        }
+        model.picking = null
+    }
+    LaunchedEffect(model.sending) {
+        val uri = model.sending ?: return@LaunchedEffect
+        model.sent()
+        val send = Intent(Intent.ACTION_SEND).setType("application/vnd.recordare.musicxml+xml").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        send.clipData = ClipData.newRawUri(null, uri)
+        context.startActivity(Intent.createChooser(send, "Send sheet music"))
+    }
+}
+
+/** Holds a phone on its side while [on]. */
+@Composable
+private fun Sideways(on: Boolean) {
+    val activity = LocalActivity.current ?: return
+    LaunchedEffect(on) {
+        activity.requestedOrientation = if (on) ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE else ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+    }
 }
 
 /** Nothing moves while a song is paused, so then the screen may rest. */

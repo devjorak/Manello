@@ -1,0 +1,160 @@
+package com.manello.piano.ui
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Slider
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.dp
+import com.manello.piano.BackgroundMusic
+import com.manello.piano.Pictures
+
+/** What the user can change about the background. */
+interface LookChoices {
+    val picture: String
+    val pictureStrength: Float
+    fun choosePicture(id: String)
+    fun changePictureStrength(value: Float)
+    fun pickPicture()
+
+    val music: String
+    val musicVolume: Float
+    val musicName: String?
+    val pieces: List<SongRow>
+    fun chooseMusic(id: String)
+    fun changeMusicVolume(value: Float)
+    fun pickMusic()
+}
+
+@Composable
+fun LookPanel(choices: LookChoices, onClose: () -> Unit) {
+    Box(
+        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClickLabel = "Close", onClick = onClose),
+        contentAlignment = Alignment.BottomCenter,
+    ) {
+        Surface(
+            Modifier.widthIn(max = 640.dp).fillMaxWidth().fillMaxHeight(0.88f).clickable(enabled = false) {},
+            color = Palette.Panel, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        ) {
+            LazyColumn(contentPadding = PaddingValues(vertical = 16.dp)) {
+                item {
+                    Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Text("Background picture", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = Palette.Ivory)
+                        IconButton(onClose) { Icon(Icons.Close, "Close", tint = Palette.Ivory) }
+                    }
+                }
+                item { PictureRow(choices) }
+                item {
+                    LabelledSlider("Dim", "Clear", choices.pictureStrength, choices::changePictureStrength, "How clearly the picture shows")
+                    HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), color = Palette.Line)
+                    Text("Background music", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge, color = Palette.Ivory)
+                    Text(
+                        "Plays on the home screen and while you play freely. It pauses when you open a piece.",
+                        Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = Palette.Muted,
+                    )
+                    if (choices.music != BackgroundMusic.OFF) {
+                        LabelledSlider("Quiet", "Loud", choices.musicVolume, choices::changeMusicVolume, "Volume of the background music")
+                    }
+                }
+                item { MusicLine("Off", null, choices.music == BackgroundMusic.OFF) { choices.chooseMusic(BackgroundMusic.OFF) } }
+                item { MusicLine("Calm mix", "A different calm piece every time", choices.music == BackgroundMusic.MIX) { choices.chooseMusic(BackgroundMusic.MIX) } }
+                choices.musicName?.let { name ->
+                    item { MusicLine(name, "Your file", choices.music == BackgroundMusic.OWN) { choices.chooseMusic(BackgroundMusic.OWN) } }
+                }
+                item {
+                    Row(
+                        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = choices::pickMusic).heightIn(min = 56.dp).padding(horizontal = 20.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        Icon(Icons.Open, null, Modifier.padding(start = 12.dp, end = 24.dp).size(24.dp), tint = Palette.Gold)
+                        Text("Pick a song from this device", color = Palette.Gold, style = MaterialTheme.typography.bodyLarge)
+                    }
+                }
+                items(choices.pieces, key = { it.id }) { p -> MusicLine(p.title, p.subtitle, choices.music == p.id) { choices.chooseMusic(p.id) } }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PictureRow(choices: LookChoices) {
+    val pictures = LocalPictures.current
+    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        item { Tile("Match the piece", null, choices.picture == Pictures.AUTO, Icons.Note) { choices.choosePicture(Pictures.AUTO) } }
+        item { Tile("My photo", if (pictures?.hasOwn == true) Pictures.OWN else null, choices.picture == Pictures.OWN, Icons.Photo, choices::pickPicture) }
+        for (e in pictures?.all.orEmpty().sortedBy { it.isComposer }) item(key = e.id) { Tile(e.name, e.id, choices.picture == e.id, null) { choices.choosePicture(e.id) } }
+        item { Tile("Night sky", null, choices.picture == Pictures.SKY, Icons.Stars) { choices.choosePicture(Pictures.SKY) } }
+    }
+}
+
+@Composable
+private fun Tile(name: String, picture: String?, chosen: Boolean, icon: ImageVector?, onClick: () -> Unit) {
+    val shape = RoundedCornerShape(16.dp)
+    Column(Modifier.width(88.dp).clip(shape).selectable(chosen, role = Role.RadioButton, onClick = onClick), horizontalAlignment = Alignment.CenterHorizontally) {
+        Box(Modifier.size(88.dp, 112.dp).clip(shape).border(if (chosen) 3.dp else 1.dp, if (chosen) Palette.Gold else Palette.Line, shape), contentAlignment = Alignment.Center) {
+            Portrait(picture, if (icon == null) name else "", Modifier.fillMaxSize())
+            if (icon != null) Icon(icon, null, Modifier.size(28.dp), tint = Palette.Ivory)
+        }
+        Text(
+            name, Modifier.padding(vertical = 6.dp).height(34.dp), style = MaterialTheme.typography.labelMedium, textAlign = TextAlign.Center,
+            color = if (chosen) Palette.Gold else Palette.Ivory, maxLines = 2, overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+@Composable
+private fun LabelledSlider(low: String, high: String, value: Float, onChange: (Float) -> Unit, what: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(low, style = MaterialTheme.typography.labelMedium, color = Palette.Muted)
+        Slider(value, onChange, Modifier.weight(1f).padding(horizontal = 12.dp).describe(what), colors = sliderColors())
+        Text(high, style = MaterialTheme.typography.labelMedium, color = Palette.Muted)
+    }
+}
+
+@Composable
+private fun MusicLine(title: String, detail: String?, chosen: Boolean, onClick: () -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().selectable(chosen, role = Role.RadioButton, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        RadioButton(chosen, null, Modifier.padding(start = 12.dp, end = 24.dp))
+        Column(Modifier.padding(vertical = 6.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = if (chosen) Palette.Gold else Palette.Ivory, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = Palette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+    }
+}

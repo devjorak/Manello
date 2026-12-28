@@ -89,6 +89,31 @@ class HandTest {
         }
     }
 
+    @Test fun `no finger is ever stretched or bent sideways too far`() {
+        // A wide waltz bass, octaves, tenths with the pedal, and a chord held under a melody.
+        val hard = song("C3 G3 E4 C5 G2 D3 B3 G4 C3 C4 E3 E4 G3 G4 C2 E3", 0.3, hand = Hand.LEFT)
+        for (s in Demos.all.filter { it.id != "threehands" }.map { it.song() } + hard) {
+            val a = Analyzer.analyze(s, HandSize.MEDIUM)
+            for (hand in Hand.entries) {
+                val motion = HandMotion(a.fingering.notes, hand)
+                if (!motion.isUsed) continue
+                var t = 0.0
+                while (t < s.duration + 1) {
+                    val strain = motion.at(t)!!.strain()
+                    for (f in 0..4) assertTrue("${s.title} $hand finger ${f + 1} at $t: ${strain[f]}", strain[f] <= 1.0001)
+                    for (f in 2..4) assertTrue("${s.title} $hand fingers $f and ${f + 1} at $t", strain[5 + f] - strain[4 + f] < 66)
+                    t += 0.03
+                }
+            }
+        }
+    }
+
+    @Test(timeout = 10_000) fun `notes that start almost together do not trap a hand`() {
+        val notes = listOf(60, 64, 67, 71).mapIndexed { i, p -> PlayedNote(Note(p, i * 0.018, 2.0), Hand.RIGHT, i + 1, 2.0) } +
+            PlayedNote(Note(72, 0.08, 1.0), Hand.RIGHT, 1, 1.0)
+        assertTrue(HandMotion(notes.sortedBy { it.note.start }, Hand.RIGHT).at(1.0) != null)
+    }
+
     @Test fun `hands never jerk`() {
         val a = Analyzer.analyze(Demos.all[1].song(), HandSize.MEDIUM)
         for (hand in Hand.entries) {

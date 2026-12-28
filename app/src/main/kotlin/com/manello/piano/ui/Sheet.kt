@@ -41,6 +41,7 @@ import com.manello.core.PlayedNote
 import com.manello.core.Score
 import com.manello.core.TempoMap
 
+/** Where the music plays, as a part of the width. */
 private const val PLAYHEAD = 0.3f
 
 /** Where the two staves sit, in staff spaces from the top. High and low notes push them apart. */
@@ -78,6 +79,7 @@ fun SheetLine(
     musicFont: FontFamily,
     onSeek: (Double) -> Unit,
     modifier: Modifier = Modifier,
+    playhead: Float = PLAYHEAD,
 ) {
     val measurer = rememberTextMeasurer(cacheSize = 128)
     val frame = remember(score) { Frame(score.bars) }
@@ -86,7 +88,7 @@ fun SheetLine(
     val seek by rememberUpdatedState(onSeek)
 
     // Never underneath the clefs, which stay in place on the left.
-    fun playhead(width: Float, space: Float) = maxOf(width * PLAYHEAD, (Engraver.HEADER.toFloat() + 1.5f) * space)
+    fun playheadAt(width: Float, space: Float) = maxOf(width * playhead, (Engraver.HEADER.toFloat() + 1.5f) * space)
 
     Canvas(
         modifier.clipToBounds()
@@ -100,7 +102,7 @@ fun SheetLine(
             .pointerInput(score) {
                 detectTapGestures { at ->
                     val space = size.height / frame.height
-                    val x = score.xAt(tempo.toBeats(now())) + (at.x - playhead(size.width.toFloat(), space)) / space
+                    val x = score.xAt(tempo.toBeats(now())) + (at.x - playheadAt(size.width.toFloat(), space)) / space
                     seek(tempo.toSeconds(score.beatAt(x)))
                 }
             },
@@ -108,7 +110,7 @@ fun SheetLine(
         val t = time()
         val space = size.height / frame.height
         drawRect(Palette.Paper)
-        with(brush) { drawLine(score, notes, score.xAt(tempo.toBeats(t)), playhead(size.width, space), space, t) }
+        with(brush) { drawLine(score, notes, score.xAt(tempo.toBeats(t)), playheadAt(size.width, space), space, t) }
     }
 }
 

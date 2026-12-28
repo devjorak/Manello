@@ -57,6 +57,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -69,12 +71,10 @@ import com.manello.core.Score
 import com.manello.core.Song
 import com.manello.core.Verdict
 
-/** A row on the home screen. */
-class SongRow(val id: String, val title: String, val subtitle: String, val canDelete: Boolean)
-
 enum class View(val label: String) { FALLING("Falling notes"), BOTH("Both"), SHEET("Sheet music") }
 
-class LoadedSong(val title: String, val analysis: Analysis, val score: Score, val scene: StageScene)
+/** [about] says who wrote it, as far as anybody knows. */
+class LoadedSong(val title: String, val analysis: Analysis, val score: Score, val scene: StageScene, val about: String = "")
 
 /** Transport state the song screen reads every frame. */
 interface Transport {
@@ -150,116 +150,6 @@ fun clock(second: Double): String {
     return "${s / 60}:${(s % 60).toString().padStart(2, '0')}"
 }
 
-// ---- Home -----------------------------------------------------------------------------------------
-
-@Composable
-fun HomeScreen(
-    yours: List<SongRow>,
-    sections: List<Pair<String, List<SongRow>>>,
-    onOpenFile: () -> Unit,
-    onFreePlay: () -> Unit,
-    onOpen: (String) -> Unit,
-    onDelete: (String) -> Unit,
-    onAbout: () -> Unit,
-) {
-    var deleting by remember { mutableStateOf<SongRow?>(null) }
-    var search by rememberSaveable { mutableStateOf("") }
-    fun List<SongRow>.found() = filter { s -> plain(search).split(' ').all { it in plain("${s.title} ${s.subtitle}") } }
-    Box(Modifier.fillMaxSize().background(Palette.Stage), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
-            Modifier.widthIn(max = 640.dp).fillMaxSize(),
-            contentPadding = WindowInsets.safeDrawing.asPaddingValues(),
-        ) {
-            item {
-                Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 28.dp, bottom = 20.dp)) {
-                    Text("Manello", style = MaterialTheme.typography.displaySmall, color = Palette.Ivory)
-                    Spacer(Modifier.height(6.dp))
-                    Text(
-                        "Open a song and see which finger plays every note, or find out that two hands can't play it.",
-                        style = MaterialTheme.typography.bodyLarge, color = Palette.Muted,
-                    )
-                    Spacer(Modifier.height(20.dp))
-                    Button(onOpenFile, Modifier.fillMaxWidth().height(56.dp), shape = RoundedCornerShape(14.dp)) {
-                        Text("Open MIDI or sheet music", style = MaterialTheme.typography.titleMedium)
-                    }
-                    Spacer(Modifier.height(10.dp))
-                    OutlinedButton(onFreePlay, Modifier.fillMaxWidth().height(52.dp), shape = RoundedCornerShape(14.dp)) {
-                        Text("Play the piano", color = Palette.Ivory)
-                    }
-                    Text(
-                        "Works with .mid, .musicxml and .mxl files",
-                        Modifier.padding(top = 12.dp), style = MaterialTheme.typography.bodySmall, color = Palette.Muted,
-                    )
-                }
-            }
-            item {
-                OutlinedTextField(
-                    search, { search = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
-                    placeholder = { Text("Search songs or composers") }, singleLine = true, shape = RoundedCornerShape(14.dp),
-                )
-            }
-            val mine = yours.found()
-            val shown = sections.map { (name, songs) -> name to songs.found() }.filter { it.second.isNotEmpty() }
-            if (mine.isNotEmpty()) {
-                item { SectionTitle("Your songs") }
-                items(mine, key = { "yours ${it.id}" }) { SongLine(it, onOpen) { deleting = it } }
-            }
-            for ((name, songs) in shown) {
-                item(key = name) { SectionTitle(name) }
-                items(songs, key = { it.id }) { SongLine(it, onOpen, null) }
-            }
-            if (mine.isEmpty() && shown.isEmpty()) item {
-                Text(
-                    "No song with that name here. You can open a MIDI or sheet music file of it above.",
-                    Modifier.padding(horizontal = 20.dp, vertical = 16.dp), color = Palette.Muted,
-                )
-            }
-            item {
-                TextButton(onAbout, Modifier.padding(horizontal = 8.dp, vertical = 12.dp)) { Text("About and credits", color = Palette.Muted) }
-            }
-        }
-    }
-    deleting?.let { song ->
-        AlertDialog(
-            onDismissRequest = { deleting = null },
-            title = { Text("Remove ${song.title}?") },
-            text = { Text("It is removed from Manello. The file you opened it from stays where it is.") },
-            confirmButton = {
-                TextButton({
-                    deleting = null
-                    onDelete(song.id)
-                }) { Text("Remove", color = Palette.Trouble) }
-            },
-            dismissButton = { TextButton({ deleting = null }) { Text("Keep") } },
-            containerColor = Palette.Panel,
-        )
-    }
-}
-
-/** Without capitals and accents, so that "fur elise" finds "Für Elise". */
-private fun plain(text: String) = java.text.Normalizer.normalize(text.trim().lowercase(), java.text.Normalizer.Form.NFD).filter { it.code < 0x300 || it.code > 0x36F }
-
-@Composable
-private fun SectionTitle(text: String) = Text(
-    text, Modifier.padding(start = 20.dp, end = 20.dp, top = 16.dp, bottom = 4.dp),
-    style = MaterialTheme.typography.titleMedium, color = Palette.Ivory,
-)
-
-@Composable
-private fun SongLine(song: SongRow, onOpen: (String) -> Unit, onDelete: (() -> Unit)?) {
-    Row(
-        Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(song.id) }.heightIn(min = 64.dp).padding(start = 20.dp, end = 8.dp),
-        verticalAlignment = Alignment.CenterVertically,
-    ) {
-        Column(Modifier.weight(1f).padding(vertical = 10.dp)) {
-            Text(song.title, style = MaterialTheme.typography.bodyLarge, color = Palette.Ivory, maxLines = 1, overflow = TextOverflow.Ellipsis)
-            Text(song.subtitle, style = MaterialTheme.typography.bodyMedium, color = Palette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
-        }
-        if (onDelete != null) IconButton(onDelete) { Icon(Icons.Delete, "Remove ${song.title}", tint = Palette.Muted) }
-        else Icon(Icons.Next, null, Modifier.padding(end = 12.dp), tint = Palette.Muted)
-    }
-}
-
 // ---- Dialogs --------------------------------------------------------------------------------------
 
 /** Files with many instruments: pick the parts the two hands should play. */
@@ -302,10 +192,10 @@ fun MessageDialog(title: String, message: String, onClose: () -> Unit) = AlertDi
 @Composable
 fun WorkingScreen(title: String, onCancel: () -> Unit) {
     Column(
-        Modifier.fillMaxSize().background(Palette.Stage).padding(32.dp),
+        Modifier.fillMaxSize().background(Palette.Night).padding(32.dp),
         verticalArrangement = Arrangement.Center, horizontalAlignment = Alignment.CenterHorizontally,
     ) {
-        CircularProgressIndicator(color = Palette.Right)
+        CircularProgressIndicator(color = Palette.Gold)
         Spacer(Modifier.height(24.dp))
         Text("Finding the best fingers", style = MaterialTheme.typography.titleLarge, color = Palette.Ivory)
         Text(title, Modifier.padding(top = 4.dp), color = Palette.Muted, maxLines = 2, overflow = TextOverflow.Ellipsis)
@@ -324,23 +214,33 @@ fun SongScreen(
     onHandSize: (HandSize) -> Unit,
     onBack: () -> Unit,
     startWithDetails: Boolean = false,
+    onLook: () -> Unit = {},
+    /** Turns the screen on its side for a wide piano. Null where that makes no difference. */
+    onWide: (() -> Unit)? = null,
+    picture: String? = null,
+    pictureStrength: Float = 0.5f,
 ) {
     var view by remember { mutableStateOf(View.BOTH) }
     var details by remember { mutableStateOf(startWithDetails) }
     val analysis = song.analysis
 
-    BoxWithConstraints(Modifier.fillMaxSize().background(Palette.Stage).windowInsetsPadding(WindowInsets.safeDrawing)) {
+    Box(Modifier.fillMaxSize()) {
+        Backdrop(picture, pictureStrength)
+        BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         val short = maxHeight < 480.dp
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().height(if (short) 48.dp else 60.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(if (short) 48.dp else 64.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onBack) { Icon(Icons.Back, "Back to songs", tint = Palette.Ivory) }
-                Text(
-                    song.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = Palette.Ivory,
-                    maxLines = 1, overflow = TextOverflow.Ellipsis,
-                )
+                Column(Modifier.weight(1f)) {
+                    Text(song.title, style = MaterialTheme.typography.titleMedium, color = Palette.Ivory, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    if (!short && song.about.isNotEmpty()) {
+                        Text(song.about, style = MaterialTheme.typography.bodySmall, color = Palette.Ivory.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                }
                 if (transport.piano != null) PianoBadge("MIDI")
                 VerdictChip(analysis) { details = true }
-                Spacer(Modifier.width(8.dp))
+                if (onWide != null) IconButton(onWide) { Icon(Icons.Turn, "Turn the screen", tint = Palette.Ivory) }
+                IconButton(onLook) { Icon(Icons.Look, "Background and music", tint = Palette.Ivory) }
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val all = maxHeight
@@ -368,6 +268,7 @@ fun SongScreen(
             }
             Controls(song, transport, view, { view = it }, short)
         }
+        }
         if (details) Details(song, transport, onHandSize) { details = false }
     }
 }
@@ -375,7 +276,7 @@ fun SongScreen(
 @Composable
 private fun VerdictChip(analysis: Analysis, onClick: () -> Unit) {
     val color = analysis.color()
-    Surface(onClick, shape = CircleShape, color = color.copy(alpha = 0.16f), contentColor = color) {
+    Surface(onClick, shape = CircleShape, color = Palette.Night.copy(alpha = 0.6f), contentColor = color) {
         Row(Modifier.heightIn(min = 40.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Box(Modifier.size(8.dp).background(color, CircleShape))
             Spacer(Modifier.width(8.dp))
@@ -387,12 +288,12 @@ private fun VerdictChip(analysis: Analysis, onClick: () -> Unit) {
 @Composable
 private fun Controls(song: LoadedSong, transport: Transport, view: View, onView: (View) -> Unit, short: Boolean) {
     val duration = song.analysis.song.duration
-    Column(Modifier.fillMaxWidth().background(Palette.Panel).padding(horizontal = 8.dp, vertical = 4.dp)) {
+    Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)).background(Palette.Panel.copy(alpha = 0.94f)).padding(horizontal = 10.dp, vertical = 6.dp)) {
         val row = @Composable {
             IconButton({ transport.seek(0.0) }) { Icon(Icons.Restart, "Back to the start", tint = Palette.Ivory) }
             IconButton(
                 transport::togglePlay,
-                Modifier.size(if (short) 44.dp else 52.dp).background(Palette.Ivory, CircleShape),
+                Modifier.size(if (short) 44.dp else 52.dp).background(Palette.Gold, CircleShape),
             ) {
                 Icon(if (transport.isPlaying) Icons.Pause else Icons.Play, if (transport.isPlaying) "Pause" else "Play", tint = Palette.Ink)
             }
@@ -401,7 +302,7 @@ private fun Controls(song: LoadedSong, transport: Transport, view: View, onView:
             Slider(
                 transport.time.toFloat().coerceIn(0f, duration.toFloat()), { transport.seek(it.toDouble()) }, modifier,
                 valueRange = 0f..maxOf(0.1f, duration.toFloat()),
-                colors = SliderDefaults.colors(thumbColor = Palette.Ivory, activeTrackColor = Palette.Ivory, inactiveTrackColor = Palette.Line),
+                colors = sliderColors(),
             )
         }
         val time = @Composable {
@@ -514,11 +415,9 @@ private fun Spot(where: String, what: String, transport: Transport, time: Double
     }
 }
 
-// ---- Free play ------------------------------------------------------------------------------------
-
 /** Says which piano is connected. */
 @Composable
-private fun PianoBadge(name: String) = Row(
+internal fun PianoBadge(name: String) = Row(
     Modifier.padding(horizontal = 8.dp).widthIn(max = 200.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     Box(Modifier.size(8.dp).background(Palette.Right, CircleShape))
@@ -526,53 +425,7 @@ private fun PianoBadge(name: String) = Row(
     Text(name, style = MaterialTheme.typography.labelMedium, color = Palette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
 }
 
-/** What the free play screen shows while keys go up and down. */
-interface FreePlay {
-    val time: Double
-    val piano: String?
-    val held: Map<Int, Held>
-    val trails: List<Trail>
-    fun hands(): List<HandPose>
-    fun window(smallest: Double): Pair<Double, Double>
-    fun press(pitch: Int)
-    fun lift(pitch: Int)
-}
-
 @Composable
-fun FreePlayScreen(play: FreePlay, onBack: () -> Unit) {
-    val empty = remember { StageScene(emptyList(), 1.0) }
-    BoxWithConstraints(Modifier.fillMaxSize().background(Palette.Stage).windowInsetsPadding(WindowInsets.safeDrawing)) {
-        val whites = (maxWidth / 48.dp).toInt().coerceIn(7, 22)
-        var octave by remember { mutableIntStateOf(3) }
-        // C1 is the third white key of the piano.
-        val first = (2 + (octave - 1) * 7).coerceIn(0, 52 - whites)
-        val piano = play.piano
-        Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onBack) { Icon(Icons.Back, "Back to songs", tint = Palette.Ivory) }
-                Text("Play the piano", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = Palette.Ivory)
-                if (piano != null) {
-                    PianoBadge(piano)
-                } else {
-                    IconButton({ octave-- }, enabled = octave > 1) { Icon(Icons.Previous, "Lower keys", tint = Palette.Ivory) }
-                    Text("C$octave", color = Palette.Muted)
-                    IconButton({ octave++ }, enabled = octave < 7) { Icon(Icons.Next, "Higher keys", tint = Palette.Ivory) }
-                }
-            }
-            if (piano == null) {
-                Text(
-                    "Plug in a piano with a USB cable and the hands will play along with you.",
-                    Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = Palette.Muted,
-                )
-            }
-            Stage(
-                empty, { play.time }, {}, play::press, play::lift, Modifier.weight(1f).fillMaxWidth(),
-                // Your own fingers are on the glass when no piano is connected.
-                hands = if (piano != null) play::hands else null,
-                held = { play.held }, trails = { play.trails },
-                window = if (piano != null) play::window else { _ -> first * Keyboard.WHITE_WIDTH to whites * Keyboard.WHITE_WIDTH },
-                bigKeys = piano == null,
-            )
-        }
-    }
-}
+internal fun sliderColors() = SliderDefaults.colors(thumbColor = Palette.Gold, activeTrackColor = Palette.Gold, inactiveTrackColor = Palette.Line)
+
+internal fun Modifier.describe(what: String) = semantics { contentDescription = what }
