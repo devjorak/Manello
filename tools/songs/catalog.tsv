@@ -28,7 +28,9 @@ gymnopedie-3	Calm	Gymnopédie No. 3	Erik Satie	-	Evin Robertson	CC0	SatieE/gymno
 gnossienne-3	Calm	Gnossienne No. 3	Erik Satie	60	Frédéric Duperray	CC BY-SA 4.0	SatieE/Gnossienne/no_3
 traumerei	Calm	Träumerei	Robert Schumann	-	Ying-Chun Liu	CC0	SchumannR/O15
 raindrop	Calm	Raindrop Prelude, Op. 28 No. 15	Frédéric Chopin	-	Magnus Lewis-Smith	CC0	ChopinFF/O28/Chop-28-15
+consolation-1	Calm	Consolation No. 1	Franz Liszt	-	Ryan Prince	CC BY 4.0	LisztF/S.172/liszt-consolation-no1
 consolation-3	Calm	Consolation No. 3	Franz Liszt	-	Ryan Prince	CC BY 4.0	LisztF/S.172/liszt-consolation-no3
+consolation-4	Calm	Consolation No. 4	Franz Liszt	-	Ryan Prince	CC BY 4.0	LisztF/S.172/liszt-consolation-no4
 pathetique-2	Calm	Pathétique Sonata, 2nd movement	Ludwig van Beethoven	-	Chris Sawer	CC0	BeethovenLv/O13/pathetique-2
 impromptu-3	Calm	Impromptu in G flat, Op. 90 No. 3	Franz Schubert	-	Ph. Raynaud	CC0	SchubertF/D899
 nocturne-9-1	Calm	Nocturne in B flat minor, Op. 9 No. 1	Frédéric Chopin	-	Benjamin D. Esham	CC BY-SA 4.0	ChopinFF/O9/nocturne_in_b-flat_minor
@@ -59,6 +61,12 @@ arabesque-1	Fast and brilliant	Arabesque No. 1	Claude Debussy	108	Keith OHara	CC
 rach-c-sharp-minor	Fast and brilliant	Prelude in C sharp minor	Sergei Rachmaninoff	-	Petro Kostandy	CC BY-SA 4.0	RachmaninoffS/O3/rach-prelude-op3-no2
 rach-g-minor	Fast and brilliant	Prelude in G minor, Op. 23 No. 5	Sergei Rachmaninoff	-	Joram Berger	CC BY-SA 4.0	RachmaninoffS/O23/rach-prelude23-05
 scriabin-etude	Fast and brilliant	Étude in C sharp minor, Op. 2 No. 1	Alexander Scriabin	-	Guy D. Lederfein	CC0	ScriabinA/O2/scriabin_etude_2_1
+la-campanella	Liszt, the hardest	La Campanella	Franz Liszt	-	Noctave	CC0	noctavepiano.com/partitions/liszt-la-campanella
+hungarian-2	Liszt, the hardest	Hungarian Rhapsody No. 2	Franz Liszt	-	Noctave	Public Domain Mark	noctavepiano.com/partitions/liszt-rhapsodie-hongroise-2
+mazeppa	Liszt, the hardest	Mazeppa, from the Grandes études	Franz Liszt	-	Noctave, after a MuseScore edition by にわとり and the PDMX dataset	CC BY 4.0, trimmed for the app	noctavepiano.com/partitions/liszt-mazeppa-s137
+hungarian-6	Liszt, the hardest	Hungarian Rhapsody No. 6	Franz Liszt	-	Noctave	CC0	noctavepiano.com/partitions/liszt-rhapsodie-hongroise-6
+ballade-2	Liszt, the hardest	Ballade No. 2	Franz Liszt	-	Vassily Checkin	CC0	LisztF/ballade
+liebestraum-3	Liszt, the hardest	Liebestraum No. 3	Franz Liszt	-	Noctave	CC0	noctavepiano.com/partitions/liszt-reve-d-amour-3
 invention-1	Bach	Invention No. 1 in C	Johann Sebastian Bach	72	jeff covey	CC BY-SA 4.0	BachJS/BWV772/bach-invention-01
 invention-4	Bach	Invention No. 4 in D minor	Johann Sebastian Bach	132	Allen Garvin	CC0	BachJS/BWV775/bach-invention-04
 invention-8	Bach	Invention No. 8 in F	Johann Sebastian Bach	100	Allen Garvin	CC0	BachJS/BWV779/bach-invention-08

@@ -25,6 +25,7 @@ object Icons {
     val Search = icon("search", "M15.5 14h-.8l-.3-.3A6.5 6.5 0 1 0 13.7 14.4l.3.3v.8l5 5 1.5-1.5zM9.5 14a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z")
     val Open = icon("open", "M20 6h-8l-2-2H4a2 2 0 0 0-2 2v12a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V8a2 2 0 0 0-2-2z")
     val Note = icon("note", "M12 3v10.55A4 4 0 1 0 14 17V7h4V3z")
+    val Plug = icon("plug", "M16 7V3h-2v4h-4V3H8v4H6v6l3.500 3.500V21h5v-4.500L18 13V7z")
     val Keys = icon("keys", "M4 4h3v9h2v7H4zM10 13h1V4h2v9h1v7h-4zM17 4h3v16h-5v-7h2z")
     val Photo = icon("photo", "M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.5 13.5l2.5 3 3.5-4.5 4.5 6H5z")
     /** A painter's palette, for how things look. */

@@ -55,14 +55,14 @@ data class VideoPlan(
 
 /** Draws the pictures of a video, all but the hands, which the graphics chip adds. */
 class VideoPicture(
-    context: Context, private val plan: VideoPlan, private val song: LoadedSong, private val look: HandLook, private val labels: NoteLabels,
+    context: Context, private val plan: VideoPlan, private val song: LoadedSong, private val look: HandLook, private val labels: NoteLabels, private val stage: StageLook,
     pictures: Pictures?, private val picture: String?, private val strength: Float, musicFont: FontFamily,
     val width: Int = plan.shape.width, val height: Int = plan.shape.height,
 ) {
     private val shape = plan.shape
     private val density = Density((width / shape.across).toFloat())
     private val measurer = TextMeasurer(createFontFamilyResolver(context), density, LayoutDirection.Ltr, 256)
-    private val sheet = if (plan.hasSheet) SheetStrip(song.score, song.analysis.fingering.notes, song.analysis.song.tempo, measurer, musicFont) else null
+    private val sheet = if (plan.hasSheet) SheetStrip(song.score, song.analysis.fingering.notes, song.analysis.song.tempo, measurer, musicFont, stage.colours) else null
     private val face = pictures?.faceIn(picture)
     private val image = picture?.let { pictures?.load(it, 1200) }?.asImageBitmap()
 
@@ -98,7 +98,7 @@ class VideoPicture(
         if (!plan.hasHands) return null
         val v = view(time)
         val front = front(v)
-        return HandsFrame(look, v.first.toFloat(), (w / v.second).toFloat(), front / KEY_LENGTH.toFloat(), front, poses(time).map(::shape))
+        return HandsFrame(look, v.first.toFloat(), (w / v.second).toFloat(), front / KEY_LENGTH.toFloat(), front, poses(time).map { shape(it, stage.colours) })
     }
 
     private val scope = CanvasDrawScope()
@@ -129,21 +129,18 @@ class VideoPicture(
         band(fallTop, keyTop.toFloat()) {
             drawStars(time, 0.8f)
             drawLanes(v)
-            drawFalling(song.scene, time, ahead, v, measurer, labels)
-            drawSparks(song.scene, emptyList(), time, v)
+            drawKeyName(song.scene.keyAt(time), measurer)
+            if (plan.hasName) drawWatermark(measurer, Offset(size.width - 16.dp.toPx(), size.height - 44.dp.toPx()), size = 20f)
+            drawFalling(song.scene, time, ahead, v, measurer, labels, stage.colours)
+            drawStrikes(song.scene, emptyList(), time, v, stage)
         }
         if (sheet != null) band(fallTop - sheetHeight, fallTop) { with(sheet) { draw(time) } }
         band(keyTop.toFloat(), size.height) {
-            drawKeyboard(song.scene, time, v, front(v), emptyMap(), emptyMap(), emptySet(), if (plan.hasHands) poses(time) else null, measurer, labels)
+            drawKeyboard(song.scene, time, v, front(v), emptyMap(), emptyMap(), emptySet(), if (plan.hasHands) poses(time) else null, measurer, labels, emptyList(), stage)
         }
         if (plan.hasTitle) {
             val shown = if (hasBand) 1f else (1 - (since.toFloat() - 3.5f) / 0.8f).coerceIn(0f, 1f)
             if (shown > 0) title(shown)
-        }
-        if (plan.hasName) {
-            val laid = measurer.measure("Manello", TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Palette.Ivory.copy(alpha = 0.55f)))
-            val at = if (margin > 0) Offset((size.width - laid.size.width) / 2, size.height - margin * 0.62f - laid.size.height / 2) else Offset(size.width - laid.size.width - 14.dp.toPx(), size.height - laid.size.height - 8.dp.toPx())
-            drawText(laid, topLeft = at)
         }
     }
 
@@ -167,6 +164,6 @@ class VideoPicture(
     fun DrawScope.paintNumbers(time: Double) {
         if (!plan.hasHands || !labels.fingers) return
         val v = view(time)
-        drawFingerNumbers(poses(time), v, front(v), measurer)
+        drawFingerNumbers(poses(time), v, front(v), measurer, stage.colours)
     }
 }

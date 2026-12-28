@@ -165,11 +165,12 @@ class BackgroundMusic(
         history = (history + id).takeLast(songs.calm.size / 2)
         loading = scope.launch {
             try {
-                val notes = withContext(Dispatchers.Default) {
-                    songs.open(id).notes.map { PlayedNote(it, it.writtenFor ?: Hand.RIGHT, 0, it.end) }
+                val (notes, pedals) = withContext(Dispatchers.Default) {
+                    val song = songs.open(id)
+                    song.notes.map { PlayedNote(it, it.writtenFor ?: Hand.RIGHT, 0, it.end) } to song.pedals
                 }
                 val piano = audio.music ?: return@launch
-                piano.load(notes)
+                piano.load(notes, pedals)
                 ready = id
                 length = notes.maxOf { it.note.end }
                 shape = withContext(Dispatchers.Default) { outline(notes, length) }

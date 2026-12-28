@@ -47,7 +47,9 @@ void main() {
     // Two soft steps, like a drawing, with a little roundness kept inside each.
     float tone = 0.62 * smoothstep(0.30, 0.50, light) + 0.26 * smoothstep(0.66, 0.90, light) + 0.12 * light;
     // Fingertips that reach down into the keys get less light than the back of the hand.
-    float depth = mix(0.72, 1.0, smoothstep(-6.0, 42.0, vWorld.z));
+    // Only near the keys. The arm in front of them stays as bright when it sinks.
+    float close = (1.0 - smoothstep(-6.0, 42.0, vWorld.z)) * smoothstep(-45.0, 15.0, vWorld.y);
+    float depth = 1.0 - 0.28 * close;
     tone *= mix(0.55, 1.0, smoothstep(0.15, 0.75, vOpen)) * depth;
     // Anime paint has one clean edge between light and shade.
     float flat_ = smoothstep(0.50, 0.53, light * mix(0.8, 1.0, smoothstep(0.1, 0.5, vOpen)));
@@ -70,7 +72,7 @@ void main() {
     }
     if (effect > 2.5) base = mix(base, rainbow(vPlace.y * 0.004 + vPlace.x * 0.004 - time * 0.12) * (0.45 + 0.55 * tone), 0.85);
     // Blood shows a little more at the joints and tips.
-    base = mix(base, base * vec3(1.0, 0.90, 0.88), (1.0 - smoothstep(4.0, 34.0, vWorld.z)) * (1.0 - finish.x) * step(effect, 0.5));
+    base = mix(base, base * vec3(1.0, 0.90, 0.88), (1.0 - smoothstep(4.0, 34.0, vWorld.z)) * smoothstep(-45.0, 15.0, vWorld.y) * (1.0 - finish.x) * step(effect, 0.5));
     vec3 c = mix(mix(base, first, isFirst), second, isSecond);
     // Nails always shine a little. Metal and glass do everywhere.
     float shine = dot(n, normalize(vec3(-0.25, 0.35, 0.90)));

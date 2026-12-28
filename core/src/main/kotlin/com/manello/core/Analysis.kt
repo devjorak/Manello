@@ -255,15 +255,21 @@ object Analyzer {
         return Fingering(first.notes, (first.problems + objections).sortedBy { it.time }, first.pedalNotes, first.effort)
     }
 
+    private const val WINDOW = 6.0
+
     private fun difficulty(song: Song, f: Fingering): Difficulty {
-        val strikes = song.notes.map { Math.round(it.start * 50) }.distinct().size
-        val pace = strikes / maxOf(4.0, song.duration)
-        val chords = song.notes.size.toDouble() / maxOf(1, strikes)
-        val score = pace * 0.55 + f.effort * 0.35 + (chords - 1) * 0.9
+        // The hard places decide how hard a piece is, not the quiet pages between them.
+        val windows = song.notes.groupBy { (it.start / WINDOW).toInt() }.values.map { part ->
+            val strikes = part.map { Math.round(it.start * 50) }.distinct().size
+            strikes / WINDOW * 0.55 + (part.size.toDouble() / strikes - 1) * 0.9
+        }.sorted()
+        val score = windows[(windows.size * 0.85).toInt().coerceAtMost(windows.size - 1)] + f.effort * 0.35 +
+            // Ten minutes are harder than one, for the memory and for the arms.
+            (kotlin.math.log2(maxOf(1.0, song.duration) / 120) * 0.5).coerceIn(-0.9, 1.2)
         return when {
-            score < 2.6 -> Difficulty.EASY
-            score < 4.4 -> Difficulty.MEDIUM
-            score < 6.8 -> Difficulty.HARD
+            score < 3.3 -> Difficulty.EASY
+            score < 4.85 -> Difficulty.MEDIUM
+            score < 7.0 -> Difficulty.HARD
             else -> Difficulty.EXPERT
         }
     }

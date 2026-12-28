@@ -58,6 +58,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.manello.core.NoteLabels
+import com.manello.piano.BuildConfig
 import com.manello.piano.VideoMaker
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
@@ -90,6 +91,8 @@ private val LENGTHS = listOf(15, 30, 60, 0)
 fun VideoPanel(
     song: LoadedSong, now: Double, speed: Double, loop: ClosedFloatingPointRange<Double>?, labels: NoteLabels, picture: String?, strength: Float, musicFont: FontFamily,
     onMake: (VideoPlan) -> Unit, onClose: () -> Unit,
+    /** Offers to remove the watermark. Null when that is done. */
+    onShop: (() -> Unit)? = null,
 ) {
     val end = song.analysis.song.duration
     var shape by rememberSaveable { mutableStateOf(VideoShape.TALL) }
@@ -98,7 +101,8 @@ fun VideoPanel(
     var hasHands by rememberSaveable { mutableStateOf(true) }
     var hasSheet by rememberSaveable { mutableStateOf(false) }
     var hasTitle by rememberSaveable { mutableStateOf(true) }
-    var hasName by rememberSaveable { mutableStateOf(true) }
+    var wantsName by rememberSaveable { mutableStateOf(false) }
+    val hasName = onShop != null || wantsName
     var isSmooth by rememberSaveable { mutableStateOf(false) }
 
     val from = when (start) { Start.BEGINNING -> 0.0; Start.HERE -> now; Start.LOOP -> loop?.start ?: 0.0 }
@@ -130,7 +134,10 @@ fun VideoPanel(
                     item { SwitchLine("Hands", null, hasHands) { hasHands = it } }
                     item { SwitchLine("Sheet music", "On a strip above the falling notes", hasSheet) { hasSheet = it } }
                     item { SwitchLine("Title", null, hasTitle) { hasTitle = it } }
-                    item { SwitchLine("Made with Manello", "A small name at the bottom", hasName) { hasName = it } }
+                    item {
+                        if (onShop != null) Way("Remove the watermark", "The name ${BuildConfig.APP_NAME} above the keys", Icons.Stars, onShop)
+                        else SwitchLine("Made with ${BuildConfig.APP_NAME}", "A small name above the keys", wantsName) { wantsName = it }
+                    }
                     item { SwitchLine("Extra smooth", "60 pictures a second. Takes twice as long to make", isSmooth) { isSmooth = it } }
                 }
             }
@@ -182,11 +189,12 @@ private fun VideoPreview(song: LoadedSong, plan: VideoPlan, speed: Double, label
     val context = LocalContext.current
     val pictures = LocalPictures.current
     val look = LocalHandLook.current
+    val stage = LocalStageLook.current
     BoxWithConstraints(modifier.aspectRatio(plan.shape.width / plan.shape.height.toFloat()).clip(RoundedCornerShape(12.dp)).background(Palette.Night).testTag("preview")) {
         val width = constraints.maxWidth
         val height = Math.round(width * plan.shape.height / plan.shape.width.toFloat())
-        val made by produceState<VideoPicture?>(null, plan.copy(isSmooth = false, to = 0.0), width, look, labels, picture) {
-            value = withContext(Dispatchers.Default) { VideoPicture(context, plan, song, look, labels, pictures, picture, strength, musicFont, width, height) }
+        val made by produceState<VideoPicture?>(null, plan.copy(isSmooth = false, to = 0.0), width, look, stage, labels, picture) {
+            value = withContext(Dispatchers.Default) { VideoPicture(context, plan, song, look, labels, stage, pictures, picture, strength, musicFont, width, height) }
         }
         var since by remember(plan.from) { mutableDoubleStateOf(0.0) }
         LaunchedEffect(plan.from) {
@@ -229,9 +237,9 @@ fun VideoDialog(state: VideoState, studio: VideoStudio) {
                             LinearProgressIndicator({ state.part }, Modifier.weight(1f), color = Palette.Gold, trackColor = Palette.Raised)
                             Text("${(state.part * 100).toInt()}%", Modifier.width(52.dp), color = Palette.Ivory, textAlign = TextAlign.End)
                         }
-                        Text("Keep Manello open until it is done.", Modifier.padding(top = 12.dp), color = Palette.Muted)
+                        Text("Keep ${BuildConfig.APP_NAME} open until it is done.", Modifier.padding(top = 12.dp), color = Palette.Muted)
                     }
-                    is VideoState.Ready -> Text(if (state.isInGallery) "It is in your gallery, in the folder Movies/Manello." else "Share it, or save it on your phone.", color = Palette.Muted)
+                    is VideoState.Ready -> Text(if (state.isInGallery) "It is in your gallery, in the folder Movies/${BuildConfig.APP_NAME}." else "Share it, or save it on your phone.", color = Palette.Muted)
                     is VideoState.Failed -> Text(state.reason, color = Palette.Muted)
                 }
             }

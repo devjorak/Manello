@@ -28,9 +28,9 @@ object Transcriber {
     /**
      * Writes down [keys]. [steady] is the length of a beat in seconds when the player has a
      * metronome. Otherwise it is worked out from the playing, and [scale] can halve or double the
-     * note values.
+     * note values. The [pedals] are when the right foot was down, on the same clock as the keys.
      */
-    fun write(title: String, keys: List<KeyPress>, meter: Meter = Meter.FOUR, steady: Double? = null, scale: Double = 1.0): Written {
+    fun write(title: String, keys: List<KeyPress>, meter: Meter = Meter.FOUR, steady: Double? = null, scale: Double = 1.0, pedals: List<ClosedFloatingPointRange<Double>> = emptyList()): Written {
         val sorted = keys.sortedWith(compareBy({ it.from }, { it.pitch }))
         if (sorted.isEmpty()) {
             val spb = steady ?: 0.5
@@ -70,8 +70,17 @@ object Transcriber {
         }.sortedWith { a, b -> noteOrder.compare(a.note, b.note) }
         val total = clean.maxOf { it.note.beat + it.note.beats }
         val measures = MidiReader.measures(total, listOf(Triple(0.0, meter.top, meter.bottom)), listOf(0.0 to fifths))
-        return Written(Song(title, clean.map { it.note }, listOf(TRACK), measures, map), clean, quarter)
+        val rung = pedals.map { it.start - start..it.endInclusive - start }.filter { it.endInclusive > 0.05 && it.endInclusive - it.start > 0.05 && it.start < clean.maxOf { n -> n.note.end } }
+        val marks = rung.mapNotNull {
+            // The foot moves a little after the hands. It is written where the harmony changes.
+            val from = grid(map.toBeats(maxOf(0.0, it.start - LATE)))
+            val to = minOf(grid(map.toBeats(it.endInclusive)), total)
+            if (to > from) Mark(Sort.PEDAL, 1, from, to) else null
+        }
+        return Written(Song(title, clean.map { it.note }, listOf(TRACK), measures, map, pedals = rung, marks = marks), clean, quarter)
     }
+
+    private fun grid(beat: Double) = Math.round(beat * 2) / 2.0
 
     /** Where every strike is written in quarter notes, how long a quarter is there, and the tempo that plays it as it was. */
     internal class Heard(val beats: List<Double>, val pace: DoubleArray, val tempo: TempoMap)
@@ -171,6 +180,9 @@ object Transcriber {
 
     /** People count at about 100 beats a minute when they can. */
     private const val USUAL = 0.58
+
+    /** Seconds the foot follows after the hands. */
+    private const val LATE = 0.15
     private const val WAYS = 160
 
     /** The key signature that fits the notes best, after Krumhansl and Schmuckler. */

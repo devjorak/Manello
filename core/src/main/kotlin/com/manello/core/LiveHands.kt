@@ -127,7 +127,9 @@ class LiveHands(private val size: HandSize) {
                 place[i] = target[i] + (off + pull * step) * fade
                 speed[i] = (speed[i] - STIFF * pull * step) * fade
             }
-            palm = HandPoser.Palm(place[0], place[1], place[3] + minOf(20.0, abs(speed[0]) * 0.012), Landing.yaw(place[0], elbow) + place[4], place[2])
+            val chord = mine.groupBy { Math.round(it.from / CHORD) }.values
+            val sunk = chord.maxOfOrNull { k -> ArmWeight.sink(time - k.minOf { it.from }, ArmWeight.force(k.maxOf { it.velocity }, k.size)) } ?: 0.0
+            palm = HandPoser.Palm(place[0], place[1] + sunk * ArmWeight.FORWARD, place[3] + minOf(20.0, abs(speed[0]) * 0.012) - sunk, Landing.yaw(place[0], elbow) + place[4], place[2])
         }
 
         fun pose(shift: Shift): HandPose {

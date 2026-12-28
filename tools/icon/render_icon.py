@@ -1,8 +1,8 @@
 """Renders the app icon in headless Blender: an M of five falling notes, one for every finger.
 
-    python render_icon.py OUT_DIR [SIZE]   then   python make_icon.py OUT_DIR
+    python render_icon.py OUT_DIR [SIZE] [ivory|ebony]   then   python make_icon.py OUT_DIR
 
-The left hand is gold, the right hand green, as everywhere in the app.
+They are ivory and ebony like the keys of a piano: the icon is ivory on black lacquer.
 """
 import math, os, sys
 import bpy
@@ -10,12 +10,14 @@ from mathutils import Vector
 
 OUT = os.path.abspath(sys.argv[1])
 SIZE = int(sys.argv[2]) if len(sys.argv) > 2 else 1024
+KIND = sys.argv[3] if len(sys.argv) > 3 else "ivory"
 bpy.ops.wm.read_factory_settings(use_empty=True)
 scene = bpy.context.scene
 
-# Middle of a bar, top and bottom, in tenths of the letter's height; lit and deep colour.
-GOLD, IVORY, GREEN = ((1.0, 0.55, 0.07), (0.86, 0.10, 0.02)), ((1.0, 0.93, 0.80), (0.86, 0.62, 0.50)), ((0.10, 0.88, 0.42), (0.00, 0.17, 0.36))
-BARS = [(-4.2, 5.0, -5.0, GOLD), (-2.1, 4.1, -0.7, GOLD), (0.0, 2.2, -2.8, IVORY), (2.1, 4.1, -0.7, GREEN), (4.2, 5.0, -5.0, GREEN)]
+# Middle of a bar, top and bottom, in tenths of the letter's height; colours at the lower and at the upper end.
+IVORY, EBONY = ((1.0, 0.95, 0.84), (0.93, 0.83, 0.66)), ((0.012, 0.012, 0.015), (0.004, 0.004, 0.005))
+KEY = IVORY if KIND == "ivory" else EBONY
+BARS = [(-4.2, 5.0, -5.0, KEY), (-2.1, 4.1, -0.7, KEY), (0.0, 2.2, -2.8, KEY), (2.1, 4.1, -0.7, KEY), (4.2, 5.0, -5.0, KEY)]
 WIDTH, DEPTH = 1.9, 1.5
 
 
@@ -30,13 +32,13 @@ def material(name, lit, deep, top, bottom):
     links.new(split.outputs["Z"], scale.inputs["Value"])
     scale.inputs["From Min"].default_value, scale.inputs["From Max"].default_value = bottom, top
     links.new(scale.outputs["Result"], ramp.inputs[0])
-    # Notes glow at their lower end, where they are about to sound.
+    # Notes are brighter at their lower end, where they are about to sound.
     ramp.color_ramp.elements[0].color = (*lit, 1)
     ramp.color_ramp.elements[1].color = (*deep, 1)
     links.new(ramp.outputs["Color"], s.inputs["Base Color"])
     links.new(ramp.outputs["Color"], s.inputs["Emission Color"])
-    s.inputs["Emission Strength"].default_value = 0.62
-    s.inputs["Roughness"].default_value = 0.22
+    s.inputs["Emission Strength"].default_value = 0.34 if KIND == "ivory" else 0.0
+    s.inputs["Roughness"].default_value = 0.18
     s.inputs["Coat Weight"].default_value = 1.0
     s.inputs["Coat Roughness"].default_value = 0.05
     return m
@@ -55,7 +57,7 @@ for i, (x, top, bottom, (lit, deep)) in enumerate(BARS):
 world = bpy.data.worlds.new("World")
 scene.world = world
 world.use_nodes = True
-next(n for n in world.node_tree.nodes if n.type == "BACKGROUND").inputs[0].default_value = (0.10, 0.11, 0.18, 1)
+next(n for n in world.node_tree.nodes if n.type == "BACKGROUND").inputs[0].default_value = (0.13, 0.125, 0.12, 1)
 
 
 def light(at, size, power, colour=(1, 1, 1), aim=(0, 0, 0)):
@@ -67,8 +69,8 @@ def light(at, size, power, colour=(1, 1, 1), aim=(0, 0, 0)):
 
 
 light((-7, -11, 11), (7, 2), 1100)
-light((10, -7, 3), (2, 12), 260, (0.75, 0.85, 1.0))
-light((0, 6, 9), (14, 3), 700, (0.8, 0.86, 1.0))
+light((10, -7, 3), (2, 12), 260, (0.92, 0.95, 1.0))
+light((0, 6, 9), (14, 3), 700, (1.0, 0.96, 0.9))
 
 cam = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
 scene.collection.objects.link(cam)

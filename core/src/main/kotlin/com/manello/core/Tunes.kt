@@ -23,7 +23,7 @@ object Tunes {
 
     /** Tunes under these headings, by id. */
     val sections: List<Pair<String, List<String>>> get() = listOf(
-        "Pop pieces, made for Manello" to listOf("neon-rain", "slow-sunset", "runaway", "after-two"),
+        "Original pop pieces" to listOf("neon-rain", "slow-sunset", "runaway", "after-two"),
         "Songs everybody knows" to listOf("canon", "greensleeves", "scarborough", "sakura", "korobeiniki", "amazing-grace", "saints", "auld-lang-syne", "birthday", "twinkle", "cancan", "swan-lake"),
         "Christmas" to listOf("bells", "jingle-bells", "silent-night", "deck-the-halls", "joy-to-the-world", "merry-christmas"),
     )
@@ -232,7 +232,7 @@ object Tunes {
         ),
 
         Tune(
-            "neon-rain", "Neon Rain", "Pop ballad, made for Manello", 84.0, 4, 4, 0, Style.POP,
+            "neon-rain", "Neon Rain", "Pop ballad, an original", 84.0, 4, 4, 0, Style.POP,
             """-/0.5 E5 E5 D5 C5/1 A4 | -/0.5 C5 C5 B4 A4/1 F4 | -/0.5 G4 C5 D5 E5/1.5 D5/0.5 | D5/3 B4/0.5 C5
              | -/0.5 E5 E5 D5 C5/1 A4 | -/0.5 C5 C5 D5 E5/1 F5 | E5/1 D5 C5 G4 | B4/4
              | A5/1.5 G5/0.5 E5/1 C5/0.5 D5 | F5/1.5 E5/0.5 C5/1 A4/0.5 C5 | G5/1.5 E5/0.5 D5/1 C5/0.5 D5 | D5/2 -/0.5 B4 C5 D5
@@ -242,7 +242,7 @@ object Tunes {
             "Am | F | C | G | Am | F | C | G | Am | F | C | G | Am | F | C | G | Am | F | C | G | Am | F | G | Am",
         ),
         Tune(
-            "slow-sunset", "Slow Sunset", "Lo-fi, made for Manello", 72.0, 4, 4, -1, Style.CARPET,
+            "slow-sunset", "Slow Sunset", "Lo-fi, an original", 72.0, 4, 4, -1, Style.CARPET,
             """A4/1.5 C5/0.5 E5/1 D5/0.5 C5 | D5/1.5 A4/0.5 F4/2 | Bb4/1.5 D5/0.5 F5/1 E5/0.5 D5 | E5/1 C5 G4/2
              | A4/1.5 C5/0.5 E5/1 G5/0.5 E5 | F5/1.5 D5/0.5 A4/2 | Bb4/0.5 C5 D5 F5 E5/1 D5 | C5/4
              | -/0.5 A5 G5 E5 C5/1 D5 | -/0.5 F5 E5 D5 A4/2 | -/0.5 D5 F5 A5 G5/1 F5 | E5/1.5 C5/0.5 G4/2
@@ -250,7 +250,7 @@ object Tunes {
             "Fmaj7 | Dm7 | Bbmaj7 | C7 | Fmaj7 | Dm7 | Gm7 | C7 | Fmaj7 | Dm7 | Bbmaj7 | C7 | Fmaj7 | Dm7 | Gm7 C7 | F",
         ),
         Tune(
-            "runaway", "Runaway Summer", "Dance pop, made for Manello", 122.0, 4, 4, 1, Style.MARCH,
+            "runaway", "Runaway Summer", "Dance pop, an original", 122.0, 4, 4, 1, Style.MARCH,
             """B4/0.5 D5 D5 E5 D5/1 B4 | A4/0.5 B4 D5 B4 A4/1 F#4 | G4/0.5 B4 B4 D5 E5/1 D5/0.5 B4 | C5/1 B4 A4 G4
              | B4/0.5 D5 D5 E5 G5/1 E5 | D5/0.5 E5 F#5 D5 A4/1 D5 | E5/0.5 D5 B4 G4 B4/1 D5 | E5/1 D5 C5 E5
              | G5/1 D5/0.5 G5 -/0.5 G5 F#5 D5 | F#5/1 D5/0.5 F#5 -/0.5 F#5 E5 D5 | E5/1 B4/0.5 E5 -/0.5 G5 F#5 E5 | E5/1 C5/0.5 E5 -/0.5 D5 E5 F#5
@@ -259,7 +259,7 @@ object Tunes {
             "G | D | Em | C | G | D | Em | C | G | D | Em | C | G | D | Em | C | G | D | Em | C D | G", isFull = false,
         ),
         Tune(
-            "after-two", "City Lights After Two", "Dark pop, made for Manello", 96.0, 4, 4, -3, Style.FLOW,
+            "after-two", "City Lights After Two", "Dark pop, an original", 96.0, 4, 4, -3, Style.FLOW,
             """G4/0.5 C5 Eb5 D5 C5/1 G4 | Ab4/0.5 C5 Eb5 C5 Bb4/1 Ab4 | G4/0.5 Bb4 Eb5 F5 G5/1 Eb5 | D5/1 Bb4 B4 D5
              | G4/0.5 C5 Eb5 G5 F5/1 Eb5 | Ab5/1 G5 Eb5 C5 | Bb4/0.5 Eb5 G5 F5 Eb5/1 Bb4 | B4/2 D5
              | C6/1 Bb5/0.5 G5 Eb5/1 G5 | Ab5/1 G5/0.5 Eb5 C5/1 Eb5 | G5/1 F5/0.5 Eb5 Bb4/1 Eb5 | D5/0.5 Eb5 F5 D5 B4/1 G4

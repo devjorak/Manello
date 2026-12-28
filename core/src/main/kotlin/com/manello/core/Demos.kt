@@ -8,7 +8,7 @@ object Demos {
         Demo("ode", "Ode to Joy", "Beethoven, easy") { odeToJoy() },
         Demo("elise", "Für Elise, opening", "Beethoven") { furElise() },
         Demo("prelude", "Prelude in C major", "Bach") { prelude() },
-        Demo("carousel", "Midnight Carousel", "Dark waltz, made for Manello") { carousel() },
+        Demo("carousel", "Midnight Carousel", "Dark waltz, an original") { carousel() },
         Demo("threehands", "Three Hands Needed", "Made to be impossible") { threeHands() },
     ) + Tunes.all
 

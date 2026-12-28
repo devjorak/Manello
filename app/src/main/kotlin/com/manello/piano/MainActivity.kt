@@ -1,5 +1,6 @@
 package com.manello.piano
 
+import android.bluetooth.BluetoothAdapter
 import android.content.ClipData
 import android.content.Intent
 import android.content.pm.ActivityInfo
@@ -36,10 +37,14 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.manello.piano.ui.FreePlayScreen
 import com.manello.piano.ui.HomeScreen
 import com.manello.piano.ui.LocalHandLook
+import com.manello.piano.ui.LocalStageLook
+import com.manello.piano.ui.ConnectPanel
 import com.manello.piano.ui.LocalPictures
+import com.manello.piano.ui.LocalWatermark
 import com.manello.piano.ui.LookPanel
 import com.manello.piano.ui.ManelloTheme
 import com.manello.piano.ui.MessageDialog
+import com.manello.piano.ui.ShopDialog
 import com.manello.piano.ui.SongScreen
 import com.manello.piano.ui.TrackPicker
 import com.manello.piano.ui.VideoPlan
@@ -81,12 +86,18 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provides model.pictures, LocalHandLook provides model.look.hands) {
+private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provides model.pictures, LocalHandLook provides model.look.hands, LocalStageLook provides model.look.stage, LocalWatermark provides !model.shop.isClean) {
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let(model::open) }
     val picturePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? -> uri?.let(model::ownPicture) }
     val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let(model::ownMusic) }
     val videoSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri: Uri? -> model.studio.saveTo(uri) }
+    val bluetoothSwitch = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { model.searchPianos() }
+    fun switchBluetoothOn() = if (model.isBluetoothOn) model.searchPianos() else bluetoothSwitch.launch(Intent(BluetoothAdapter.ACTION_REQUEST_ENABLE))
+    val bluetoothAsker = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
+        if (model.isBluetoothAllowed) switchBluetoothOn()
+        else model.say("Bluetooth is not allowed", "To find your piano, allow ${BuildConfig.APP_NAME} to use nearby devices in the settings of the phone. A cable works without it.")
+    }
     val studio = remember(model) {
         object : VideoStudio {
             override val state get() = model.studio.state
@@ -98,6 +109,10 @@ private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provid
     }
     val musicFont = remember { FontFamily(Font("fonts/Bravura.otf", context.assets)) }
     var isLooking by rememberSaveable { mutableStateOf(false) }
+    var isConnecting by rememberSaveable { mutableStateOf(false) }
+    var isShopping by rememberSaveable { mutableStateOf(false) }
+    val onShop = { isShopping = true }
+    val shopOffer = if (model.shop.isClean && !model.shop.isTrial) null else onShop
     var isWide by rememberSaveable { mutableStateOf(false) }
     val isPhone = LocalConfiguration.current.smallestScreenWidthDp < 600
     val screen = model.screen
@@ -115,8 +130,9 @@ private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provid
             onFreePlay = model::freePlay,
             onOpen = model::open,
             onDelete = model::remove,
-            onAbout = { model.say("About Manello", context.assets.open("credits.txt").bufferedReader().use { it.readText() } + "\n" + model.pictures.credits() + "\n\n" + model.songs.credits()) },
+            onAbout = { model.say("About ${BuildConfig.APP_NAME}", context.assets.open("credits.txt").bufferedReader().use { it.readText() } + "\n" + model.pictures.credits() + "\n\n" + model.songs.credits()) },
             onLook = { isLooking = true },
+            onConnect = { isConnecting = true }, piano = model.piano, onShop = shopOffer,
             hero = model.pictures.behind(model.picture, "Manello").takeIf { model.picture != Pictures.AUTO } ?: "candles",
             recent = model.recentRows, favourites = model.favouriteRows,
             onFind = { name ->
@@ -133,7 +149,7 @@ private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provid
             Animate(model)
             FreePlayScreen(
                 model.freePlay, model.recorder, musicFont, model::home, { isLooking = true },
-                model.pictures.behind(model.picture, "Free play").let { if (model.picture == Pictures.AUTO) "hall" else it }, model.pictureStrength,
+                model.pictures.behind(model.picture, "Free play").let { if (model.picture == Pictures.AUTO) "hall" else it }, model.pictureStrength, { isConnecting = true },
             )
         }
         is AppModel.Screen.Working -> {
@@ -147,9 +163,10 @@ private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provid
             SongScreen(
                 screen.song, model, musicFont, model::changeHandSize, model::home,
                 onLook = { isLooking = true },
+                onConnect = { isConnecting = true },
                 onWide = if (isPhone) ({ isWide = !isWide }) else null,
                 picture = model.pictures.behind(model.picture, screen.song.about + " " + screen.song.title), pictureStrength = model.pictureStrength,
-                studio = studio,
+                studio = studio, onShop = if (model.shop.isClean) null else onShop,
             )
         }
     }
@@ -158,6 +175,9 @@ private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provid
         BackHandler { isLooking = false }
         LookPanel(model.look, onClose = { isLooking = false })
     }
+    val activity = LocalActivity.current
+    if (isShopping) ShopDialog(model.shop, { activity?.let(model.shop::buy) }) { isShopping = false }
+    if (isConnecting) ConnectPanel(model.connection) { isConnecting = false }
     model.choice?.let { TrackPicker(it.song, model::choose, model::cancelChoice) }
     model.message?.let { (title, text) -> MessageDialog(title, text, model::dismissMessage) }
 
@@ -168,6 +188,11 @@ private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provid
             null -> Unit
         }
         model.picking = null
+    }
+    LaunchedEffect(model.isAskingForBluetooth) {
+        if (!model.isAskingForBluetooth) return@LaunchedEffect
+        model.isAskingForBluetooth = false
+        if (model.isBluetoothAllowed) switchBluetoothOn() else bluetoothAsker.launch(model.bluetoothPermissions)
     }
     LaunchedEffect(model.studio.saving) {
         val name = model.studio.saving ?: return@LaunchedEffect

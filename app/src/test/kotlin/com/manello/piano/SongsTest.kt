@@ -35,6 +35,6 @@ class SongsTest {
     }
 
     @Test fun `every song names its typesetter and licence`() {
-        for (line in songs.credits().lines()) assertTrue(line, "Typeset by " in line && ", CC" in line && "mutopiaproject.org" in line)
+        for (line in songs.credits().lines()) assertTrue(line, "Typeset by " in line && (", CC" in line || ", Public Domain" in line) && ("mutopiaproject.org" in line || "noctavepiano.com" in line))
     }
 }

@@ -31,6 +31,7 @@ import com.manello.core.Engraver
 import com.manello.core.Finish
 import com.manello.core.Hand
 import com.manello.core.HandLook
+import com.manello.core.keySpans
 import com.manello.core.HandSize
 import com.manello.core.HandStyle
 import com.manello.core.KeyPress
@@ -54,6 +55,17 @@ import com.manello.piano.ui.ManelloTheme
 import com.manello.piano.ui.Result
 import com.manello.piano.ui.SongRow
 import com.manello.piano.ui.SongScreen
+import com.manello.piano.ui.Effect
+import com.manello.piano.ui.NoteColours
+import com.manello.piano.ui.Connection
+import com.manello.piano.ui.ConnectPanel
+import com.manello.piano.ui.PianoLink
+import com.manello.piano.ui.NearPiano
+import com.manello.piano.ui.LocalWatermark
+import com.manello.piano.ui.Shop
+import com.manello.piano.ui.ShopDialog
+import com.manello.core.Pedal
+import com.manello.piano.ui.StageLook
 import com.manello.piano.ui.StageScene
 import com.manello.piano.ui.Trail
 import com.manello.piano.ui.Transport
@@ -128,7 +140,14 @@ class ScreensTest {
     private fun load(id: String): LoadedSong {
         val song = Demos.all.first { it.id == id }.song()
         val a = Analyzer.analyze(song, HandSize.MEDIUM)
-        return LoadedSong(song.title, a, Engraver.engrave(a.song, a.fingering.notes), StageScene(a.fingering.notes, a.song.duration), about = Demos.all.first { it.id == id }.composer)
+        return LoadedSong(song.title, a, Engraver.engrave(a.song, a.fingering.notes), StageScene(a.fingering.notes, a.song.duration, keys = a.song.keySpans()), about = Demos.all.first { it.id == id }.composer)
+    }
+
+    /** A song that comes with the app, with its stored fingering. */
+    private fun open(id: String): LoadedSong {
+        val songs = Songs(ApplicationProvider.getApplicationContext<android.content.Context>().assets, pictures)
+        val a = Analyzer.analyze(songs.open(id), HandSize.MEDIUM, songs.plan(id))
+        return LoadedSong(a.song.title, a, Engraver.engrave(a.song, a.fingering.notes), StageScene(a.fingering.notes, a.song.duration, keys = a.song.keySpans()), about = "Franz Liszt")
     }
 
     private fun save(name: String) {
@@ -238,6 +257,16 @@ class ScreensTest {
         assertEquals(null, t.result)
     }
 
+    @Test fun `the hardest song`() {
+        compose.setContent { Song(open("la-campanella"), FakeTransport(131.0)) }
+        save("campanella")
+    }
+
+    @Test @Config(qualifiers = LANDSCAPE) fun `the hardest song in landscape`() {
+        compose.setContent { Song(open("mazeppa"), FakeTransport(24.0)) }
+        save("mazeppa-landscape")
+    }
+
     @Test @Config(qualifiers = TABLET) fun `song on a tablet`() { show("ode-tablet", "ode", 8.9) }
 
     @Test fun `impossible song`() { show("impossible", "threehands", 1.0) }
@@ -293,6 +322,13 @@ class ScreensTest {
         val look = FakeLook()
         var closed = false
         compose.setContent { App { LookPanel(look) { closed = true } } }
+        compose.onNodeWithText("Notes").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("falling").fetchSemanticsNodes().isNotEmpty() }
+        save("notes")
+        compose.onNodeWithText("Violet and rose").performClick()
+        compose.onNodeWithText("Petals").performClick()
+        assertEquals(StageLook(NoteColours.ROSE, Effect.PETALS), look.stage)
+        assertEquals(look.stage, StageLook.of(look.stage.code()))
         compose.onNodeWithText("Picture").performClick()
         save("look")
         compose.onNodeWithText("Background picture").performTouchInput { click() }
@@ -332,13 +368,91 @@ class ScreensTest {
         val song = load("carousel")
         for (shape in VideoShape.entries) {
             val plan = VideoPlan(shape, 0.0, 30.0, hasSheet = shape != VideoShape.POST)
-            val film = VideoPicture(ApplicationProvider.getApplicationContext(), plan, song, HandLook(), NoteLabels(), pictures, if (shape == VideoShape.WIDE) "chopin" else "candles", 0.6f, musicFont, shape.width / 2, shape.height / 2)
+            val film = VideoPicture(ApplicationProvider.getApplicationContext(), plan, song, HandLook(), NoteLabels(), StageLook(), pictures, if (shape == VideoShape.WIDE) "chopin" else "candles", 0.6f, musicFont, shape.width / 2, shape.height / 2)
             val picture = Bitmap.createBitmap(film.width, film.height, Bitmap.Config.ARGB_8888)
             film.draw(picture.asImageBitmap(), 9.0, 2.0)
             File("build/screens/video-${shape.name}.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
             assertTrue(film.keyTop in film.height * 4 / 10..film.height * 8 / 10)
             assertEquals(2, film.hands(9.0)!!.hands.size)
         }
+    }
+
+    /** Bright pixels right above the keys show that something happens there. */
+    @Test fun `every effect lights up where a note strikes`() {
+        val song = load("carousel")
+        val struck = song.scene.notes.first { it.note.start > 9 }.note.start
+        val plan = VideoPlan(VideoShape.WIDE, 0.0, 30.0, hasSheet = false, hasTitle = false)
+        for ((i, effect) in Effect.entries.withIndex()) {
+            val film = VideoPicture(ApplicationProvider.getApplicationContext(), plan, song, HandLook(), NoteLabels(), StageLook(NoteColours.entries[i], effect), pictures, null, 0.6f, musicFont, 1280, 720)
+            val picture = Bitmap.createBitmap(film.width, film.height, Bitmap.Config.ARGB_8888)
+            for ((name, age) in listOf("a" to 0.03, "b" to 0.12, "c" to 0.45)) {
+                film.draw(picture.asImageBitmap(), struck + age, 9.0)
+                File("build/screens/effect-${effect.name}-$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                val row = IntArray(film.width).also { picture.getPixels(it, 0, film.width, 0, film.keyTop - 6, film.width, 1) }
+                assertTrue("$effect is dark", row.any { android.graphics.Color.luminance(it) > 0.6f })
+            }
+        }
+    }
+
+    private class FakeConnection(name: String?) : Connection {
+        override var piano by mutableStateOf(name)
+        override val canPlay get() = piano != null
+        override var link by mutableStateOf(PianoLink())
+        override fun changeLink(value: PianoLink) { link = value }
+        override val pedals get() = mapOf(Pedal.SUSTAIN to 1f, Pedal.SOFT to 0.4f)
+        override val lastKey get() = 61.takeIf { piano != null }
+        override val hasBluetooth get() = true
+        override var isSearching by mutableStateOf(false)
+        override var near by mutableStateOf(emptyList<NearPiano>())
+        override fun search() {
+            isSearching = true
+            near = listOf(NearPiano("1", "FP-30X MIDI", NearPiano.State.NEAR), NearPiano("2", "P-225", NearPiano.State.FAILED))
+        }
+        override fun connect(piano: NearPiano) { this.piano = piano.name; near = near.map { NearPiano(it.address, it.name, if (it.address == piano.address) NearPiano.State.CONNECTED else it.state) } }
+        override fun disconnect(piano: NearPiano) { this.piano = null }
+    }
+
+    @Test fun `connecting a piano`() {
+        val connection = FakeConnection(null)
+        compose.setContent { App { ConnectPanel(connection) {} } }
+        compose.onNodeWithText("Find my piano").performClick()
+        compose.mainClock.autoAdvance = false
+        save("connect-search")
+        connection.isSearching = false
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithText("FP-30X MIDI").performClick()
+        assertEquals("FP-30X MIDI", connection.piano)
+        save("connect")
+        compose.onNodeWithTag("connect").performScrollToNode(hasText("Let my piano play the pieces"))
+        compose.onNodeWithText("Let my piano play the pieces").performClick()
+        assertTrue(connection.link.plays)
+    }
+
+    @Test fun `the watermark is on the screen until it is bought`() {
+        val song = load("elise")
+        var asked = false
+        compose.setContent { App { CompositionLocalProvider(LocalWatermark provides true) { SongScreen(song, FakeTransport(3.0), musicFont, {}, {}, onShop = { asked = true }) } } }
+        save("watermark")
+        compose.onNodeWithText("Options").performClick()
+        compose.onNodeWithText("Remove the watermark").performClick()
+        assertTrue(asked)
+        compose.onNodeWithText("Options").performClick()
+        compose.onNodeWithTag("options").performScrollToNode(hasText("Show"))
+        compose.onNodeWithText("Sheet music").performClick()
+        compose.onNodeWithTag("watermark").assertExists()
+    }
+
+    @Test fun `buying`() {
+        var isPaid = false
+        val shop = object : Shop {
+            override val isClean = false
+            override val price = "₱149.00"
+            override val isTrial = false
+            override fun restore() = Unit
+        }
+        compose.setContent { App { ShopDialog(shop, { isPaid = true }) {} } }
+        compose.onNodeWithText("Remove it for ₱149.00").performClick()
+        assertTrue(isPaid)
     }
 
     private class FakeStudio : VideoStudio {
@@ -356,7 +470,7 @@ class ScreensTest {
     private fun film(name: String): FakeStudio {
         val studio = FakeStudio()
         val song = load("carousel")
-        compose.setContent { App { SongScreen(song, FakeTransport(20.0), musicFont, {}, {}, picture = "candles", studio = studio) } }
+        compose.setContent { App { SongScreen(song, FakeTransport(20.0), musicFont, {}, {}, picture = "candles", studio = studio, onShop = {}) } }
         if (name.endsWith("small")) compose.onNodeWithContentDescription("Options").performClick() else compose.onNodeWithText("Options").performClick()
         save("options-$name")
         compose.onNodeWithText("Make a video").performClick()
@@ -402,6 +516,8 @@ class ScreensTest {
     }
 
     private class FakeLook : LookChoices {
+        override var stage by mutableStateOf(StageLook())
+        override fun changeStage(value: StageLook) { stage = value }
         override var hands by mutableStateOf(HandLook())
         override fun changeHands(value: HandLook) { hands = value }
         override var picture by mutableStateOf(Pictures.AUTO)

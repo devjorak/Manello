@@ -3,6 +3,7 @@ package com.manello.core
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.exp
+import kotlin.math.sin
 
 /**
  * One hand at one moment. [tips] holds x, y, z of every fingertip from the thumb on and is, like
@@ -106,12 +107,44 @@ internal fun ease(u: Double): Double {
 }
 
 /**
+ * The weight of the arm. Piano keys are heavy, so pianists do not push them with the fingers alone: the hand rises a
+ * little, falls into the key, sinks as the key stops, and floats back up while the finger holds on.
+ */
+internal object ArmWeight {
+    /** How strongly keys are struck: around 1 for one key at a medium loudness, more for loud chords. */
+    fun force(velocity: Int, keys: Int) = ((velocity / 80.0) * (velocity / 80.0) * (0.75 + 0.17 * keys)).coerceIn(0.25, 1.7)
+
+    /** Millimetres the hand is below its place, [since] seconds after a strike. */
+    fun sink(since: Double, force: Double): Double {
+        if (since <= 0) return 0.0
+        val u = since / DEEPEST
+        return DEEP * force * u * u * exp(2 * (1 - u))
+    }
+
+    /** Millimetres the hand is above its place, [left] seconds before a strike. */
+    fun lift(left: Double, force: Double): Double {
+        if (left <= 0 || left >= AHEAD) return 0.0
+        val u = sin(Math.PI * left / AHEAD)
+        return HIGH * force * u * u
+    }
+
+    const val AHEAD = 0.3
+    const val AFTER = 0.7
+
+    /** Millimetres the hand moves towards the keys for each one it sinks. */
+    const val FORWARD = 0.7
+    private const val DEEPEST = 0.075
+    private const val DEEP = 7.0
+    private const val HIGH = 5.5
+}
+
+/**
  * Turns a fingering into the movement of one hand, the way trained pianists move: the arm glides
  * ahead of the fingers, the thumb is already under the hand before its key comes, big leaps go
  * through the air, and fingers wait close to the keys.
  */
 class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize = HandSize.MEDIUM) {
-    private class Strike(val time: Double, val fingers: List<Int>, val keys: List<Double>, val blacks: List<Boolean>, val struck: List<Boolean>, val releaseAt: Double)
+    private class Strike(val time: Double, val fingers: List<Int>, val keys: List<Double>, val blacks: List<Boolean>, val struck: List<Boolean>, val releaseAt: Double, val force: Double)
 
     /** A place the hand passes through. */
     private class Knot(val time: Double, val x: Double, val y: Double, val roll: Double, val height: Double = HandPoser.HEIGHT, val turn: Double = 0.0) {
@@ -131,6 +164,10 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
     private val leaps = ArrayList<Leap>()
     private val presses: Array<List<Press>>
 
+    /** When the arm falls into the keys, and how strongly before and after. */
+    private class Fall(val time: Double, val up: Double, val down: Double)
+    private val falls: List<Fall>
+
     val isUsed get() = knots.isNotEmpty()
 
     init {
@@ -140,6 +177,13 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
         val places = places(strikes)
         presses = Array(5) { f -> pressesOf(f, notes, strikes, places) }
         connect(strikes, places)
+        falls = strikes.mapIndexed { i, s ->
+            // In quick passages the arm floats, and only the fingers work.
+            val before = strikes.getOrNull(i - 1)?.let { s.time - it.time } ?: 9.0
+            val after = strikes.getOrNull(i + 1)?.let { it.time - s.time } ?: 9.0
+            val isHeld = false in s.struck || (strikes.getOrNull(i - 1)?.releaseAt ?: 0.0) > s.time - 0.1
+            Fall(s.time, s.force * ease((before - 0.12) / 0.4) * (if (isHeld) 0.4 else 1.0), s.force * (0.22 + 0.78 * ease((minOf(before, after) - 0.08) / 0.3)))
+        }
         slopes = arrayOf(slope { it.x }, slope { it.y }, slope { it.roll }, slope { it.height }, slope { it.turn })
         letGo()
     }
@@ -168,7 +212,7 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
                 struck += f in now
                 now[f]?.let { held[f] = mine[it.last()] }
             }
-            out += Strike(t, fingers, keys, blacks, struck, (i until j).maxOf { mine[it].releaseAt })
+            out += Strike(t, fingers, keys, blacks, struck, (i until j).maxOf { mine[it].releaseAt }, ArmWeight.force((i until j).maxOf { mine[it].note.velocity }, j - i))
             i = j
         }
         return out
@@ -317,9 +361,22 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
             val u = (time - it.from) / (it.to - it.from)
             if (u in 0.0..1.0) height += it.height * 16 * u * u * (1 - u) * (1 - u)
         }
+        val sunk = sunk(time)
+        height -= sunk
         val speed = (knotAt(time + 0.05).x - knotAt(time - 0.05).x) / 0.1
         val yaw = Landing.yaw(k.x, elbow) + k.turn + (speed * 0.00022).coerceIn(-0.09, 0.09)
-        return HandPoser.Palm(k.x, k.y, height, yaw, k.roll)
+        // The arm pushes into the keys as it goes down, and draws back as it rises.
+        return HandPoser.Palm(k.x, k.y + sunk * ArmWeight.FORWARD, height, yaw, k.roll)
+    }
+
+    /** How far the hand is below its place, or above it when negative. */
+    private fun sunk(time: Double): Double {
+        val at = falls.binarySearchBy(time) { it.time }.let { if (it >= 0) it else -it - 2 }
+        var deepest = 0.0
+        var i = at
+        while (i >= 0 && time - falls[i].time < ArmWeight.AFTER) deepest = maxOf(deepest, ArmWeight.sink(time - falls[i].time, falls[i--].down))
+        val next = falls.getOrNull(at + 1) ?: return deepest
+        return deepest - ArmWeight.lift(next.time - time, next.up)
     }
 
     /** A finger holds its key only for as long as the moving hand lets it. The pedal does the rest. */

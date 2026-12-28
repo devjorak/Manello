@@ -3,6 +3,8 @@ package com.manello.piano.ui
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -58,6 +60,9 @@ interface LookChoices {
     val hands: HandLook get() = HandLook()
     fun changeHands(value: HandLook) = Unit
 
+    val stage: StageLook get() = StageLook()
+    fun changeStage(value: StageLook) = Unit
+
     val picture: String
     val pictureStrength: Float
     fun choosePicture(id: String)
@@ -85,7 +90,7 @@ interface LookChoices {
 }
 
 /** The parts of [LookPanel]. */
-enum class LookTab(val label: String) { HANDS("Hands"), PICTURE("Picture"), MUSIC("Music") }
+enum class LookTab(val label: String) { HANDS("Hands"), NOTES("Notes"), PICTURE("Picture"), MUSIC("Music") }
 
 @Composable
 fun LookPanel(choices: LookChoices, start: LookTab = LookTab.HANDS, onClose: () -> Unit) {
@@ -100,13 +105,14 @@ fun LookPanel(choices: LookChoices, start: LookTab = LookTab.HANDS, onClose: () 
         ) {
             Column {
                 Row(Modifier.padding(start = 16.dp, end = 8.dp, top = if (short) 4.dp else 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(Modifier.weight(1f).testTag("tabs"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Row(Modifier.weight(1f).horizontalScroll(rememberScrollState()).testTag("tabs"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         for (t in LookTab.entries) FilterChip(tab == t, { tab = t }, { Text(t.label) })
                     }
                     IconButton(onClose) { Icon(Icons.Close, "Close", tint = Palette.Ivory) }
                 }
                 when (tab) {
-                    LookTab.HANDS -> HandsTab(choices, short)
+                    LookTab.HANDS -> WithPreview(choices, short) { HandChoices(choices.hands, choices::changeHands) }
+                    LookTab.NOTES -> WithPreview(choices, short) { StageChoices(choices.stage, choices::changeStage) }
                     LookTab.PICTURE -> LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
                         item { Title("Background picture", "Behind the music, on every screen.") }
                         item { PictureRow(choices) }
@@ -125,16 +131,37 @@ private fun Title(text: String, detail: String) = Column(Modifier.padding(horizo
     Text(detail, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = Palette.Muted)
 }
 
-/** The hands stay in sight while their colours change. */
+/** Hands and notes stay in sight while their looks change. */
 @Composable
-private fun HandsTab(choices: LookChoices, short: Boolean) {
+private fun WithPreview(choices: LookChoices, short: Boolean, content: @Composable () -> Unit) {
     val preview = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).clip(RoundedCornerShape(18.dp))
     if (short) Row {
-        HandPreview(choices.hands, preview.weight(1f).fillMaxHeight())
-        LazyColumn(Modifier.weight(1.2f), contentPadding = PaddingValues(bottom = 16.dp)) { item { HandChoices(choices.hands, choices::changeHands) } }
+        StagePreview(choices.hands, choices.stage, preview.weight(1f).fillMaxHeight())
+        LazyColumn(Modifier.weight(1.2f), contentPadding = PaddingValues(bottom = 16.dp)) { item { content() } }
     } else {
-        HandPreview(choices.hands, preview.fillMaxWidth().height(230.dp))
-        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) { item { HandChoices(choices.hands, choices::changeHands) } }
+        StagePreview(choices.hands, choices.stage, preview.fillMaxWidth().height(230.dp))
+        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) { item { content() } }
+    }
+}
+
+/** The colours of the notes, and what happens when they strike. */
+@Composable
+private fun StageChoices(look: StageLook, onChange: (StageLook) -> Unit) = Column {
+    Label("Colours, left and right")
+    for (pair in NoteColours.entries.chunked(2)) Row(Modifier.padding(horizontal = 16.dp)) {
+        for (c in pair) Row(
+            Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).selectable(look.colours == c, role = Role.RadioButton) { onChange(look.copy(colours = c)) }.heightIn(min = 52.dp).padding(horizontal = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Row(Modifier.border(if (look.colours == c) 2.dp else 1.dp, if (look.colours == c) Palette.Gold else Palette.Line, RoundedCornerShape(10.dp)).padding(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+                for (tint in listOf(c.left, c.right)) Box(Modifier.size(13.dp, 24.dp).background(tint, RoundedCornerShape(4.dp)))
+            }
+            Text(c.title, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium, color = if (look.colours == c) Palette.Gold else Palette.Ivory)
+        }
+    }
+    Label("When a note strikes")
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (e in Effect.entries) FilterChip(look.effect == e, { onChange(look.copy(effect = e)) }, { Text(e.title) })
     }
 }
 

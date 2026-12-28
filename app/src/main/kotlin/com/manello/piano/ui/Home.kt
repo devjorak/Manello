@@ -53,6 +53,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.manello.piano.BuildConfig
 import com.manello.piano.plain
 
 /** A song to pick. [picture] is what it looks like. */
@@ -68,6 +69,11 @@ fun HomeScreen(
     onDelete: (String) -> Unit,
     onAbout: () -> Unit,
     onLook: () -> Unit = {},
+    onConnect: () -> Unit = {},
+    /** Name of the connected piano, or null. */
+    piano: String? = null,
+    /** Offers to remove the watermark. Null when that is done. */
+    onShop: (() -> Unit)? = null,
     /** The picture behind the title. */
     hero: String? = "candles",
     recent: List<SongRow> = emptyList(),
@@ -83,7 +89,7 @@ fun HomeScreen(
         val heroHeight = minOf(maxHeight * 0.56f, 430.dp)
         val side = maxOf(20.dp, (maxWidth - 1100.dp) / 2)
         LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = insets.calculateBottomPadding() + 16.dp)) {
-            item { Hero(hero, heroHeight, insets.calculateTopPadding(), side, onOpenFile, onFreePlay, onLook) }
+            item { Hero(hero, heroHeight, insets.calculateTopPadding(), side, onOpenFile, onFreePlay, onLook, onConnect, piano) }
             item {
                 OutlinedTextField(
                     search, { search = it }, Modifier.fillMaxWidth().padding(horizontal = side, vertical = 12.dp),
@@ -121,7 +127,10 @@ fun HomeScreen(
                 }
             }
             item {
-                TextButton(onAbout, Modifier.padding(start = side - 12.dp, top = 12.dp)) { Text("About and credits", color = Palette.Muted) }
+                Row(Modifier.padding(start = side - 12.dp, top = 12.dp)) {
+                    if (onShop != null) TextButton(onShop) { Text("Remove the watermark") }
+                    TextButton(onAbout) { Text("About and credits", color = Palette.Muted) }
+                }
             }
         }
     }
@@ -129,7 +138,7 @@ fun HomeScreen(
         AlertDialog(
             onDismissRequest = { deleting = null },
             title = { Text("Remove ${song.title}?") },
-            text = { Text("It is removed from Manello. A file you opened it from stays where it is.") },
+            text = { Text("It is removed from ${BuildConfig.APP_NAME}. A file you opened it from stays where it is.") },
             confirmButton = {
                 TextButton({
                     deleting = null
@@ -143,7 +152,7 @@ fun HomeScreen(
 }
 
 @Composable
-private fun Hero(picture: String?, height: Dp, top: Dp, side: Dp, onOpenFile: () -> Unit, onFreePlay: () -> Unit, onLook: () -> Unit) {
+private fun Hero(picture: String?, height: Dp, top: Dp, side: Dp, onOpenFile: () -> Unit, onFreePlay: () -> Unit, onLook: () -> Unit, onConnect: () -> Unit, piano: String?) {
     Box(Modifier.fillMaxWidth().height(height)) {
         val image = picture(picture, 1200)
         if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
@@ -152,11 +161,14 @@ private fun Hero(picture: String?, height: Dp, top: Dp, side: Dp, onOpenFile: ()
                 Brush.verticalGradient(0f to Palette.Night.copy(alpha = 0.55f), 0.3f to Color.Transparent, 0.55f to Palette.Night.copy(alpha = 0.35f), 1f to Palette.Night),
             ),
         )
-        IconButton(onLook, Modifier.align(Alignment.TopEnd).padding(top = top + 8.dp, end = 12.dp).background(Palette.Night.copy(alpha = 0.5f), CircleShape)) {
-            Icon(Icons.Paint, "Hands, picture and music", tint = Palette.Ivory)
+        Row(Modifier.align(Alignment.TopEnd).padding(top = top + 8.dp, end = 12.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            IconButton(onConnect, Modifier.background(Palette.Night.copy(alpha = 0.5f), CircleShape)) {
+                Icon(Icons.Plug, if (piano == null) "Connect your piano" else "Connected to $piano", tint = if (piano == null) Palette.Ivory else Palette.Right)
+            }
+            IconButton(onLook, Modifier.background(Palette.Night.copy(alpha = 0.5f), CircleShape)) { Icon(Icons.Paint, "Hands, picture and music", tint = Palette.Ivory) }
         }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = side)) {
-            Text("Manello", style = MaterialTheme.typography.displayMedium, color = Palette.Ivory)
+            Text(BuildConfig.APP_NAME, style = MaterialTheme.typography.displayMedium, color = Palette.Ivory)
             Text("See the best finger for every note.", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyLarge, color = Palette.Ivory.copy(alpha = 0.85f))
             Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Action("Play the piano", "With both hands", Icons.Keys, Palette.Gold, Palette.Ink, Modifier.weight(1f), onFreePlay)

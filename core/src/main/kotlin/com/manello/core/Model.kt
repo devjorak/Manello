@@ -1,5 +1,7 @@
 package com.manello.core
 
+import kotlin.math.abs
+
 enum class Hand { LEFT, RIGHT }
 
 /** One key press. Times are in seconds at the written tempo. */
@@ -22,7 +24,13 @@ data class Note(
      * played keeps its own timing in the ear, whatever the sheet and the fingering make of it.
      */
     val sound: ClosedFloatingPointRange<Double>? = null,
+    /** Which line of the music this belongs to on its staff, from 1, or 0 when the file does not say. */
+    val voice: Int = 0,
+    /** False for the strokes of a trill or a turn that the score leaves to the player. */
+    val isPrinted: Boolean = true,
 ) {
+    /** A small note before the beat, which takes no time in the bar. */
+    val isGrace get() = beats == 0.0
     val duration get() = end - start
     val soundStart get() = sound?.start ?: start
     val soundEnd get() = sound?.endInclusive ?: end
@@ -46,7 +54,26 @@ data class Measure(
     val denominator: Int,
     /** Sharps when positive, flats when negative. */
     val fifths: Int,
-)
+    /** A short bar that leads into the next one. Its beats are the last ones of a full bar. */
+    val isUpbeat: Boolean = false,
+    /** The printed bar goes on after this: a cadenza can be longer than a line. */
+    val goesOn: Boolean = false,
+    /** Beats of the printed bar before this part of it. */
+    val before: Double = 0.0,
+) {
+    val fullBeats get() = numerator * 4.0 / denominator
+
+    /** Where beats are counted from. In an upbeat, that is before the bar begins. */
+    val origin get() = if (isUpbeat) beat + beats - fullBeats else beat - before
+}
+
+/** Finds the bars that are upbeats: a short one at the start, or the second part of a bar that a repeat cuts in two. */
+internal fun List<Measure>.withUpbeats() = mapIndexed { i, m ->
+    val before = getOrNull(i - 1)
+    fun Measure.isShort() = beats < fullBeats - 1e-3
+    val completes = before != null && before.isShort() && abs(before.beats + m.beats - m.fullBeats) < 1e-3
+    if (m.isShort() && (before == null && size > 1 || completes)) m.copy(isUpbeat = true) else m
+}
 
 /** Maps quarter-note positions to seconds. */
 class TempoMap(changes: List<Pair<Double, Double>>) {
@@ -65,6 +92,9 @@ class TempoMap(changes: List<Pair<Double, Double>>) {
             seconds[i] = seconds[i - 1] + (beats[i] - beats[i - 1]) * secondsPerBeat[i - 1]
         }
     }
+
+    /** Where the tempo changes, in quarter notes. */
+    val changes get() = beats.toList()
 
     /** 120 beats a minute from start to end is what files say that know no tempo. */
     val isUsual get() = beats.size == 1 && secondsPerBeat[0] == 0.5
@@ -88,18 +118,46 @@ class TempoMap(changes: List<Pair<Double, Double>>) {
     }
 }
 
+enum class Sort {
+    SLUR, STACCATO, STACCATISSIMO, ACCENT, MARCATO, TENUTO, FERMATA, TRILL, TURN, MORDENT, PRALL, ROLL,
+    /** Letters such as "mf" in [Mark.text]. */
+    LOUDNESS, LOUDER, SOFTER,
+    /** [Mark.text] is "treble" or "bass", from here on. */
+    CLEF,
+    /** Written an octave lower ("8va") or higher ("8vb") than it sounds. Two octaves are "15ma" and "15mb". */
+    OCTAVE,
+    /** The right pedal is down. */
+    PEDAL,
+    /** Words such as "Allegretto". */
+    WORDS,
+    /** Notes that share the time of others: "3:2" in [Mark.text] is a triplet. */
+    TUPLET,
+}
+
+/** Something that a score prints beside its notes. [staff] is 0 for the upper one, places are in quarter notes. [track] is where it comes from. */
+data class Mark(val sort: Sort, val staff: Int, val beat: Double, val end: Double = beat, val voice: Int = 0, val text: String = "", val track: Int = 0)
+
+/** Quarter notes after which a printed pedal without an end stops blurring the music. */
+private const val LONGEST_PEDAL = 8.0
+
 class Song(
     val title: String,
     /** Sorted by start time, then pitch. */
     val notes: List<Note>,
     val tracks: List<Track>,
-    val measures: List<Measure>,
+    measures: List<Measure>,
     val tempo: TempoMap,
     /** The lengths of the notes say how keys were held, not how a score would write them. */
     val isLoose: Boolean = false,
-    /** Seconds in which the right pedal is down. Strings ring on until it comes up. */
-    val pedals: List<ClosedFloatingPointRange<Double>> = emptyList(),
+    pedals: List<ClosedFloatingPointRange<Double>> = emptyList(),
+    /** Slurs, dots, loudness and everything else that is printed around the notes. */
+    val marks: List<Mark> = emptyList(),
 ) {
+    val measures = measures.withUpbeats()
+
+    /** Seconds in which the right pedal is down, as it was played, or else as it is printed. Strings ring on until it comes up. */
+    val pedals = pedals.ifEmpty { marks.filter { it.sort == Sort.PEDAL && it.end > it.beat }.map { tempo.toSeconds(it.beat)..tempo.toSeconds(minOf(it.end, it.beat + LONGEST_PEDAL)) }.sortedBy { it.start } }
+
     val duration: Double = notes.maxOfOrNull { it.end } ?: 0.0
 
     /** One-based bar number for a time in seconds. */
@@ -112,12 +170,17 @@ class Song(
     /** When to count, in seconds, with true for the first beat of a bar. */
     fun beats(): List<Pair<Double, Boolean>> = measures.flatMap { m ->
         val step = 4.0 / m.denominator * if (m.denominator >= 8 && m.numerator % 3 == 0 && m.numerator > 3) 3 else 1
-        generateSequence(0.0) { it + step }.takeWhile { it < m.beats - 1e-6 }.map { tempo.toSeconds(m.beat + it) to (it == 0.0 && m.beats >= m.numerator * 4.0 / m.denominator - 1e-6) }
+        generateSequence(m.origin) { it + step }.takeWhile { it < m.beat + m.beats - 1e-6 }.filter { it > m.beat - 1e-6 }
+            .map { tempo.toSeconds(it) to (it == m.beat && m.beats >= m.fullBeats - 1e-6) }
     }
 
-    fun withNotes(changed: List<Note>) = Song(title, changed, tracks, measures, tempo, isLoose, pedals)
+    fun withPedals(pedals: List<ClosedFloatingPointRange<Double>>) = Song(title, notes, tracks, measures, tempo, isLoose, pedals, marks)
 
-    fun withTracks(keep: Set<Int>) = withNotes(notes.filter { it.track in keep })
+    fun withTitle(title: String) = Song(title, notes, tracks, measures, tempo, isLoose, pedals, marks)
+
+    fun withNotes(changed: List<Note>) = Song(title, changed, tracks, measures, tempo, isLoose, pedals, marks)
+
+    fun withTracks(keep: Set<Int>) = Song(title, notes.filter { it.track in keep }, tracks, measures, tempo, isLoose, pedals, marks.filter { it.track in keep })
 
     /**
      * The tracks a pianist would most likely want: the piano ones, or everything

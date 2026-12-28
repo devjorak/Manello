@@ -82,4 +82,62 @@ class NotationTest {
         assertTrue(loudAt(1.8, listOf(0.2..2.0)) > 0.05f)
         assertTrue(loudAt(2.9, listOf(0.2..2.0)) < 0.001f)
     }
+
+    private val steady = Sample(60, 1000, ShortArray(9000) { 20_000 })
+
+    /** How loud a player is after doing something every tenth of a second. */
+    private fun loudness(vararg steps: Player.() -> Unit): List<Float> {
+        val player = Player(listOf(steady), 1000)
+        return steps.map {
+            player.it()
+            val out = FloatArray(400)
+            player.render(out)
+            abs(out.last())
+        }
+    }
+
+    @Test fun `the right pedal holds, half of it lets the sound fade slowly`() {
+        val dry = loudness({ press(60) }, { lift(60) })
+        val held = loudness({ pedal(Pedal.SUSTAIN, 1f); press(60) }, { lift(60) }, { pedal(Pedal.SUSTAIN, 0f) })
+        val half = loudness({ pedal(Pedal.SUSTAIN, 0.45f); press(60) }, { lift(60) })
+        assertEquals(held[0], held[1], 0.001f)
+        assertTrue(held[2] < held[1] * 0.1f)
+        assertTrue(dry[1] < half[1] * 0.3f && half[1] < held[1] * 0.8f)
+    }
+
+    @Test fun `the middle pedal only holds what was down already`() {
+        val caught = loudness({ press(60) }, { pedal(Pedal.SOSTENUTO, 1f) }, { lift(60) }, { pedal(Pedal.SOSTENUTO, 0f) })
+        assertEquals(caught[0], caught[2], 0.001f)
+        assertTrue(caught[3] < caught[2] * 0.1f)
+        val late = loudness({ pedal(Pedal.SOSTENUTO, 1f) }, { press(60) }, { lift(60) })
+        assertTrue(late[2] < late[1] * 0.1f)
+    }
+
+    @Test fun `the left pedal is softer`() {
+        assertTrue(loudness({ pedal(Pedal.SOFT, 1f); press(60) })[0] < loudness({ press(60) })[0] * 0.7f)
+    }
+
+    @Test fun `a connected piano can play the song itself`() {
+        val sent = ArrayList<String>()
+        val player = Player(listOf(steady), 1000)
+        player.playOn { p, v -> sent += "$p $v" }
+        player.load(listOf(PlayedNote(Note(60, 0.0, 0.5, 70), Hand.RIGHT, 1, 0.5), PlayedNote(Note(64, 0.6, 2.0, 80), Hand.RIGHT, 3, 2.0)))
+        player.play()
+        val out = FloatArray(1000)
+        player.render(out)
+        assertTrue(out.all { it == 0f })
+        assertEquals(listOf("60 70", "60 0", "64 80"), sent)
+        player.pause()
+        player.render(out)
+        assertEquals("64 0", sent.last())
+    }
+
+    @Test fun `the foot changes with the harmony`() {
+        // C major and G major in half a bar each, then a bar of rest.
+        val song = song("C3 G3 E4 G3 G2 D3 B3 D3 C3", 0.25, hand = Hand.LEFT)
+        val pedals = Pedalling.byEar(song)
+        assertEquals(3, pedals.size)
+        assertEquals(1.0, pedals[0].endInclusive, 0.05)
+        assertEquals(1.07, pedals[1].start, 0.05)
+    }
 }

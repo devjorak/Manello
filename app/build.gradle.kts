@@ -11,6 +11,9 @@ val signing = rootProject.file("keystore.properties").takeIf { it.exists() }?.le
     Properties().apply { file.inputStream().use(::load) }
 }
 
+/** The name of the app: under its icon, on its screens, and in the watermark. This is the only place to change it. */
+val appName = "Manello"
+
 android {
     namespace = "com.manello.piano"
     compileSdk = 36
@@ -19,8 +22,10 @@ android {
         applicationId = "com.manello.piano"
         minSdk = 26
         targetSdk = 36
-        versionCode = 4
-        versionName = "1.3"
+        versionCode = 5
+        versionName = "1.4"
+        resValue("string", "app_name", appName)
+        buildConfigField("String", "APP_NAME", "\"$appName\"")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -47,7 +52,11 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
-    buildFeatures { compose = true }
+    buildFeatures {
+        compose = true
+        buildConfig = true
+        resValues = true
+    }
 
     testOptions { unitTests.isIncludeAndroidResources = true }
 
@@ -65,6 +74,7 @@ dependencies {
     implementation(libs.compose.material3)
     implementation(libs.androidx.activity.compose)
     implementation(libs.androidx.lifecycle.viewmodel)
+    implementation(libs.billing)
 
     testImplementation(libs.junit)
     testImplementation(libs.robolectric)

@@ -45,6 +45,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.manello.core.HandPose
@@ -87,7 +88,7 @@ interface Writing {
 @Composable
 fun FreePlayScreen(
     play: FreePlay, writing: Writing, musicFont: FontFamily, onBack: () -> Unit,
-    onLook: () -> Unit = {}, picture: String? = null, pictureStrength: Float = 0.5f,
+    onLook: () -> Unit = {}, picture: String? = null, pictureStrength: Float = 0.5f, onConnect: () -> Unit = {},
 ) {
     val empty = remember { StageScene(emptyList(), 1.0) }
     var finishing by remember { mutableStateOf(false) }
@@ -132,7 +133,7 @@ fun FreePlayScreen(
                         if (isWide || piano != null) {
                             Text("Play the piano", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = Palette.Ivory, maxLines = 1, overflow = TextOverflow.Ellipsis)
                         } else Spacer(Modifier.weight(1f))
-                        if (piano != null) PianoBadge(piano) else keyButtons()
+                        if (piano != null) PianoBadge(piano, onConnect) else keyButtons()
                     }
                     Spacer(Modifier.width(8.dp))
                     if (!writing.isOn) Surface(writing::start, shape = CircleShape, color = Palette.Gold, contentColor = Palette.Ink) {
@@ -159,8 +160,9 @@ fun FreePlayScreen(
                     if (!short) WritingControls(writing, Modifier.fillMaxWidth().background(Palette.Panel.copy(alpha = 0.92f)), { finishing = true })
                 } else if (piano == null && !short) {
                     Text(
-                        "Touch the keys, or plug in a piano with a USB cable. The hands play along with you.",
-                        Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = Palette.Ivory.copy(alpha = 0.8f),
+                        "Touch the keys, or connect your piano by cable or Bluetooth. The hands play along with you.",
+                        Modifier.clickable(role = Role.Button, onClickLabel = "Connect your piano", onClick = onConnect).padding(horizontal = 20.dp, vertical = 12.dp),
+                        style = MaterialTheme.typography.bodyMedium, color = Palette.Ivory.copy(alpha = 0.8f),
                     )
                 }
                 Stage(

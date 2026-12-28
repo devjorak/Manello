@@ -1,5 +1,7 @@
 package com.manello.core
 
+import kotlin.math.abs
+
 /**
  * Keeps the song where the player is. Time runs on at the song's speed up to the next notes the
  * player has to play and waits there. Playing ahead pulls it forward, and playing further on in
@@ -12,6 +14,9 @@ class Follower(notes: List<PlayedNote>, private val yours: Set<Hand>) {
     private val others = notes.filter { it.hand != null && it.hand !in yours }
     private var step = 0
     private val done = HashSet<Int>()
+
+    /** The strokes of trills and turns. They may be played as often as the player likes, or left out. */
+    private val loose = notes.filter { it.hand != null && it.hand in yours && !it.note.isPrinted }
 
     /** Recent keys that did not belong here, to notice when the player moved on. */
     private val stray = ArrayDeque<Int>()
@@ -31,7 +36,7 @@ class Follower(notes: List<PlayedNote>, private val yours: Set<Hand>) {
 
     init {
         val out = ArrayList<Step>()
-        val mine = notes.filter { it.hand != null && it.hand in yours }
+        val mine = notes.filter { it.hand != null && it.hand in yours && it.note.isPrinted }
         var i = 0
         while (i < mine.size) {
             var j = i
@@ -67,6 +72,7 @@ class Follower(notes: List<PlayedNote>, private val yours: Set<Hand>) {
             if (done.size == next.keys.size) advance(step + 1)
             return true
         }
+        if (isOrnament(pitch)) return true
         stray.addLast(pitch)
         if (stray.size > MOVED_ON) stray.removeFirst()
         if (stray.size == MOVED_ON) findStray()?.let {
@@ -75,6 +81,11 @@ class Follower(notes: List<PlayedNote>, private val yours: Set<Hand>) {
             return true
         }
         return false
+    }
+
+    private fun isOrnament(pitch: Int): Boolean {
+        val since = steps.getOrNull(step - 1)?.time ?: 0.0
+        return loose.any { it.note.start > since - 0.2 && it.note.start < steps[step].time + 0.2 && abs(it.note.pitch - pitch) <= 2 }
     }
 
     private fun advance(to: Int) {

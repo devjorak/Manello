@@ -94,7 +94,7 @@ class Studio(private val context: Context, private val scope: CoroutineScope, pr
         val entry = ContentValues().apply {
             put(MediaStore.Video.Media.DISPLAY_NAME, file.name)
             put(MediaStore.Video.Media.MIME_TYPE, "video/mp4")
-            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/Manello")
+            put(MediaStore.Video.Media.RELATIVE_PATH, "Movies/${BuildConfig.APP_NAME}")
             put(MediaStore.Video.Media.IS_PENDING, 1)
         }
         val uri = resolver.insert(MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY), entry) ?: return false

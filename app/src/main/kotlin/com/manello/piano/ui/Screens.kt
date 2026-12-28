@@ -83,6 +83,7 @@ import com.manello.core.Reading
 import com.manello.core.Score
 import com.manello.core.Song
 import com.manello.core.Verdict
+import com.manello.piano.BuildConfig
 
 enum class View(val label: String) { FALLING("Falling notes"), BOTH("Both"), SHEET("Sheet music") }
 
@@ -270,12 +271,15 @@ fun SongScreen(
     onBack: () -> Unit,
     startWithDetails: Boolean = false,
     onLook: () -> Unit = {},
+    onConnect: () -> Unit = {},
     /** Turns the screen on its side for a wide piano. Null where that makes no difference. */
     onWide: (() -> Unit)? = null,
     picture: String? = null,
     pictureStrength: Float = 0.5f,
     /** Makes videos, where that is possible. */
     studio: VideoStudio? = null,
+    /** Offers to remove the watermark. Null when that is done. */
+    onShop: (() -> Unit)? = null,
 ) {
     var filming by rememberSaveable { mutableStateOf(false) }
     var picked by rememberSaveable { mutableStateOf<View?>(null) }
@@ -297,7 +301,7 @@ fun SongScreen(
                 if (short) {
                     ShortBar(song, transport, onBack, { details = true }, { options = true }, onWide)
                 } else {
-                    TopBar(song, transport, narrow, picture, onBack, { details = true }, onWide, onLook)
+                    TopBar(song, transport, narrow, picture, onBack, { details = true }, onWide, onLook, onConnect)
                 }
                 BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                     val sheetHeight = if (short) (maxHeight * 0.32f).coerceIn(84.dp, 120.dp) else (maxHeight * 0.36f).coerceIn(110.dp, 230.dp)
@@ -323,10 +327,11 @@ fun SongScreen(
                             )
                         }
                     }
+                    if (view == View.SHEET && LocalWatermark.current) Watermark(Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 10.dp).size(140.dp, 24.dp), Palette.Ink)
                 }
                 if (!short) Controls(song, transport) { options = true }
             }
-            if (options) Options(song, transport, view, { picked = it }, if (short) onLook else null, if (studio != null) ({ filming = true }) else null) { options = false }
+            if (options) Options(song, transport, view, { picked = it }, if (short) onLook else null, onConnect, if (studio != null) ({ filming = true }) else null, onShop) { options = false }
         }
         editing?.let { index -> song.analysis.fingering.notes.getOrNull(index)?.let { FingerPicker(song, it, index, transport) { editing = null } } }
         if (details) Details(song, transport, onHandSize) { details = false }
@@ -334,7 +339,7 @@ fun SongScreen(
         if (studio != null) {
             if (filming) {
                 BackHandler { filming = false }
-                VideoPanel(song, transport.time, transport.speed, transport.loop, transport.labels, picture, pictureStrength, musicFont, { filming = false; studio.make(it) }) { filming = false }
+                VideoPanel(song, transport.time, transport.speed, transport.loop, transport.labels, picture, pictureStrength, musicFont, { filming = false; studio.make(it) }, { filming = false }, onShop)
             }
             studio.state?.let { VideoDialog(it, studio) }
         }
@@ -343,7 +348,7 @@ fun SongScreen(
 
 @Composable
 private fun TopBar(
-    song: LoadedSong, transport: Transport, narrow: Boolean, picture: String?, onBack: () -> Unit, onDetails: () -> Unit, onWide: (() -> Unit)?, onLook: () -> Unit,
+    song: LoadedSong, transport: Transport, narrow: Boolean, picture: String?, onBack: () -> Unit, onDetails: () -> Unit, onWide: (() -> Unit)?, onLook: () -> Unit, onConnect: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().height(if (narrow) 48.dp else 64.dp), verticalAlignment = Alignment.CenterVertically) {
         IconButton(onBack) { Icon(Icons.Back, "Back to songs", tint = Palette.Ivory) }
@@ -357,7 +362,7 @@ private fun TopBar(
             }
         }
         if (!narrow) {
-            if (transport.piano != null) PianoBadge("MIDI")
+            if (transport.piano != null) PianoBadge("MIDI", onConnect)
             VerdictChip(song.analysis, onDetails)
         }
         IconButton({ transport.favour(!transport.isFavourite) }) {
@@ -368,7 +373,7 @@ private fun TopBar(
     }
     if (narrow) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(song.about, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Palette.Ivory.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        if (transport.piano != null) PianoBadge("MIDI")
+        if (transport.piano != null) PianoBadge("MIDI", onConnect)
         VerdictChip(song.analysis, onDetails)
     }
 }
@@ -456,7 +461,7 @@ private fun Speed(transport: Transport) {
 
 /** Everything that can be set about playing this piece, in words and in one place. */
 @Composable
-private fun Options(song: LoadedSong, transport: Transport, view: View, onView: (View) -> Unit, onLook: (() -> Unit)?, onVideo: (() -> Unit)?, onClose: () -> Unit) {
+private fun Options(song: LoadedSong, transport: Transport, view: View, onView: (View) -> Unit, onLook: (() -> Unit)?, onConnect: () -> Unit, onVideo: (() -> Unit)?, onShop: (() -> Unit)?, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClickLabel = "Close", onClick = onClose))
@@ -467,7 +472,7 @@ private fun Options(song: LoadedSong, transport: Transport, view: View, onView: 
             Column {
                 PanelTitle("Options", onClose)
                 LazyColumn(Modifier.testTag("options"), contentPadding = PaddingValues(bottom = 16.dp)) {
-                    if (onVideo != null || onLook != null) item {
+                    item {
                         Column {
                             if (onVideo != null) Way("Make a video", "For TikTok, Shorts, Instagram or YouTube", Icons.Film) {
                                 onClose()
@@ -477,6 +482,14 @@ private fun Options(song: LoadedSong, transport: Transport, view: View, onView: 
                             if (onLook != null) Way("Hands, picture and music", null, Icons.Paint) {
                                 onClose()
                                 onLook()
+                            }
+                            if (onShop != null) Way("Remove the watermark", "From the screen and from your videos", Icons.Stars) {
+                                onClose()
+                                onShop()
+                            }
+                            Way("Connect your piano", if (transport.piano == null) "By cable or Bluetooth" else "${transport.piano} is connected", Icons.Plug) {
+                                onClose()
+                                onConnect()
                             }
                             HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = Palette.Line)
                         }
@@ -532,7 +545,7 @@ private fun Options(song: LoadedSong, transport: Transport, view: View, onView: 
                             HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = Palette.Line)
                             Text("Does the sheet music look wrong?", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleMedium, color = Palette.Ivory)
                             Text(
-                                "A MIDI file does not say how it wants to be written, so Manello listens for the beat. You can help. The sound stays the same.",
+                                "A MIDI file does not say how it wants to be written, so ${BuildConfig.APP_NAME} listens for the beat. You can help. The sound stays the same.",
                                 Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = Palette.Muted,
                             )
                             Choices("Beats in a bar", null, listOf(null) + Meter.entries, reading.meter, { it?.label ?: "Automatic" }) {
@@ -553,7 +566,7 @@ private fun Options(song: LoadedSong, transport: Transport, view: View, onView: 
 
 /** A line that leads somewhere else. */
 @Composable
-private fun Way(title: String, detail: String?, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) = Row(
+internal fun Way(title: String, detail: String?, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) = Row(
     Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     Icon(icon, null, Modifier.padding(end = 16.dp).size(24.dp), tint = Palette.Gold)
@@ -592,6 +605,7 @@ internal fun <T> Choices(title: String, detail: String?, all: List<T>, chosen: T
 private fun FingerPicker(song: LoadedSong, note: PlayedNote, index: Int, transport: Transport, onClose: () -> Unit) {
     val name = NoteLabels(names = transport.labels.names.takeIf { it != NameStyle.NONE } ?: NameStyle.LETTERS, accidentals = transport.labels.accidentals)
         .name(note.note.pitch, note.note.writtenAlter, song.scene.isFlat(note.note))
+    val colours = LocalStageLook.current.colours
     fun pick(hand: Hand?, finger: Int) {
         onClose()
         transport.changeFinger(index, hand, finger)
@@ -612,7 +626,7 @@ private fun FingerPicker(song: LoadedSong, note: PlayedNote, index: Int, transpo
                                 val chosen = note.hand == hand && note.finger == f
                                 Surface(
                                     { if (chosen) onClose() else pick(hand, f) }, Modifier.size(48.dp).describe("${if (hand == Hand.LEFT) "Left" else "Right"} finger $f"),
-                                    shape = CircleShape, color = if (chosen) Palette.of(hand) else Palette.Raised, contentColor = if (chosen) Palette.Ink else Palette.of(hand),
+                                    shape = CircleShape, color = if (chosen) colours.of(hand) else Palette.Raised, contentColor = if (chosen) Palette.Ink else colours.of(hand),
                                 ) { Box(contentAlignment = Alignment.Center) { Text("$f", style = MaterialTheme.typography.titleLarge) } }
                             }
                         }
@@ -729,8 +743,8 @@ private fun Spot(where: String, what: String, transport: Transport, time: Double
 
 /** Says which piano is connected. */
 @Composable
-internal fun PianoBadge(name: String) = Row(
-    Modifier.padding(horizontal = 8.dp).widthIn(max = 200.dp), verticalAlignment = Alignment.CenterVertically,
+internal fun PianoBadge(name: String, onClick: () -> Unit = {}) = Row(
+    Modifier.clickable(role = Role.Button, onClickLabel = "Connect your piano", onClick = onClick).heightIn(min = 48.dp).padding(horizontal = 8.dp).widthIn(max = 200.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     Box(Modifier.size(8.dp).background(Palette.Right, CircleShape))
     Spacer(Modifier.width(6.dp))
