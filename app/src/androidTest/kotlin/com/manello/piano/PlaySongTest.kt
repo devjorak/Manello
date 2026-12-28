@@ -42,7 +42,8 @@ class PlaySongTest {
         // The screen redraws for as long as the song plays, so drive the clock by hand.
         compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription("Play").performClick()
-        val end = System.currentTimeMillis() + 15_000
+        // Includes the wait for the piano sounds, which are slow to unpack on an emulator.
+        val end = System.currentTimeMillis() + 60_000
         while (model.time < 2.0 && System.currentTimeMillis() < end) {
             compose.mainClock.advanceTimeByFrame()
             Thread.sleep(16)

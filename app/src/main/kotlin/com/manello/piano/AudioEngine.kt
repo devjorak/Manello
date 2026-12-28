@@ -31,14 +31,17 @@ class AudioEngine(private val context: Context) {
     @Volatile private var track: AudioTrack? = null
     private val stamp = AudioTimestamp()
 
-    /** Loads the piano. Slow, so call it off the main thread. */
-    fun load() {
+    /** Loads the piano. Slow, so call it off the main thread. Leaves no piano if [cancelled]. */
+    fun load(cancelled: () -> Boolean) {
         if (player != null) return
+        val began = System.nanoTime()
         val names = context.assets.list(FOLDER).orEmpty().filter { it.endsWith(".mp3") }
         val pool = Executors.newFixedThreadPool(4)
         try {
-            val samples = names.map { name -> pool.submit(Callable { decode(name) }) }.mapNotNull { it.get() }
+            val samples = names.map { name -> pool.submit(Callable { if (cancelled()) null else decode(name) }) }.mapNotNull { it.get() }
+            if (cancelled()) return
             player = Player(samples, RATE)
+            Log.i("Manello", "Loaded ${samples.size} of ${names.size} sounds in ${(System.nanoTime() - began) / 1_000_000} ms")
         } finally {
             pool.shutdown()
         }
@@ -124,7 +127,9 @@ class AudioEngine(private val context: Context) {
             var limit = Int.MAX_VALUE
             val info = MediaCodec.BufferInfo()
             var fed = false
+            val giveUp = System.nanoTime() + PATIENCE
             while (size < limit) {
+                if (System.nanoTime() > giveUp) throw java.io.IOException("The decoder stopped answering")
                 if (!fed) {
                     val i = decoder.dequeueInputBuffer(5_000)
                     if (i >= 0) {
@@ -183,6 +188,7 @@ class AudioEngine(private val context: Context) {
         const val RATE = 44_100
         const val BLOCK = 256
         const val SECONDS = 9
+        const val PATIENCE = 20_000_000_000L
         const val FOLDER = "piano"
     }
 }

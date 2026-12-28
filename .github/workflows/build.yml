@@ -50,4 +50,4 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
-          script: ./gradlew :app:connectedDebugAndroidTest || (adb logcat -d -s Manello:* AndroidRuntime:E System.err:W; exit 1)
+          script: ./gradlew :app:connectedDebugAndroidTest && adb logcat -d -s Manello:* || (adb logcat -d -s Manello:* AndroidRuntime:E System.err:W; exit 1)

@@ -54,7 +54,28 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         private set
     val demos = Demos.all.map { SongRow(it.id, it.title, it.composer, false) }
 
-    private val loading = viewModelScope.launch(Dispatchers.IO) { audio.load() }
+    init {
+        // Slow on some devices, so songs open without waiting for it.
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { audio.load { !isActive } }
+            soundReady()
+        }
+    }
+
+    /** Hands the piano whatever the user opened and set while the sounds were still loading. */
+    private fun soundReady() {
+        val p = audio.player ?: return
+        p.speed = speed
+        p.muted = muted
+        p.loop = loop
+        val open = screen as? Screen.Playing ?: return
+        p.load(open.song.analysis.fingering.notes)
+        p.seek(time)
+        if (isPlaying) {
+            settle()
+            p.play()
+        }
+    }
 
     private fun rows() = library.entries().map { SongRow(it.id, it.title, it.fileName, true) }
 
@@ -145,7 +166,6 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
             val notes = analysis.fingering.notes
             LoadedSong(song.title, analysis, Engraver.engrave(analysis.song, notes), StageScene(notes, analysis.song.duration))
         }
-        loading.join()
         audio.player?.load(loaded.analysis.fingering.notes)
         time = 0.0
         isPlaying = false
@@ -203,13 +223,13 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     }
 
     override fun togglePlay() {
-        val p = audio.player ?: return
         if (isPlaying) {
             stopPlaying()
         } else {
             settle()
             isPlaying = true
-            p.play()
+            // Without a piano yet, the song starts by itself as soon as there is one.
+            audio.player?.play()
         }
     }
 
@@ -219,7 +239,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     }
 
     override fun seek(second: Double) {
-        val end = audio.player?.duration ?: 0.0
+        val end = (screen as? Screen.Playing)?.song?.analysis?.song?.duration ?: 0.0
         time = second.coerceIn(0.0, end)
         settle()
         audio.player?.seek(time)
