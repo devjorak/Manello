@@ -111,12 +111,12 @@ fun Stage(
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx() }
         // Keys stay wide enough to read a finger number on them.
-        val minWidth = (maxWidth / if (maxWidth < 500.dp) 19.dp else 28.dp).toDouble().coerceAtMost(52.0) * Keyboard.WHITE_WIDTH
+        val minWidth = (maxWidth / if (maxWidth < 500.dp) 15.5.dp else 26.dp).toDouble().coerceAtMost(52.0) * Keyboard.WHITE_WIDTH
         fun view(t: Double) = window?.invoke(minWidth) ?: scene.camera.viewAt(t, minWidth)
 
         val limit = if (bigKeys) Dp.Infinity else maxWidth * (KEY_LENGTH / minWidth).toFloat()
         val keyHeight = minOf(keyboardHeight(maxHeight, bigKeys), limit)
-        val handRoom = if (hands != null) keyHeight * 0.62f else 0.dp
+        val handRoom = if (hands != null) keyHeight * 0.85f else 0.dp
         val top = maxHeight - keyHeight - handRoom
 
         // Keys get shorter when more of them are in view, so that hands keep their shape.
@@ -128,7 +128,7 @@ fun Stage(
         val now by rememberUpdatedState(time)
         val seek by rememberUpdatedState(onSeek)
         Canvas(
-            Modifier.fillMaxWidth().height(top).pointerInput(scene, ahead) {
+            Modifier.fillMaxWidth().height(top).clipToBounds().pointerInput(scene, ahead) {
                 detectVerticalDragGestures { change, dy ->
                     change.consume()
                     seek(now() + dy / size.height * ahead)

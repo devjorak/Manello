@@ -70,7 +70,7 @@ class LivePiano(size: HandSize) {
         if (recent.isEmpty()) return
         val follow = 1 - Math.exp(-step * 2.5)
         centre += ((recent.min() + recent.max()) / 2 - centre) * follow
-        width += (recent.max() - recent.min() + 6 * Keyboard.WHITE_WIDTH - width) * follow
+        width += (recent.max() - recent.min() + 12 * Keyboard.WHITE_WIDTH - width) * follow
     }
 
     /** Glides to where the player is. */

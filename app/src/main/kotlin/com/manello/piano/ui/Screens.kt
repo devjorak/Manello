@@ -338,7 +338,7 @@ fun SongScreen(
                     song.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = Palette.Ivory,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
-                transport.piano?.let { PianoBadge(it, compact = true) }
+                if (transport.piano != null) PianoBadge("MIDI")
                 VerdictChip(analysis) { details = true }
                 Spacer(Modifier.width(8.dp))
             }
@@ -518,8 +518,8 @@ private fun Spot(where: String, what: String, transport: Transport, time: Double
 
 /** Says which piano is connected. */
 @Composable
-private fun PianoBadge(name: String, compact: Boolean = false) = Row(
-    Modifier.padding(horizontal = 8.dp).widthIn(max = if (compact) 110.dp else 200.dp), verticalAlignment = Alignment.CenterVertically,
+private fun PianoBadge(name: String) = Row(
+    Modifier.padding(horizontal = 8.dp).widthIn(max = 200.dp), verticalAlignment = Alignment.CenterVertically,
 ) {
     Box(Modifier.size(8.dp).background(Palette.Right, CircleShape))
     Spacer(Modifier.width(6.dp))
