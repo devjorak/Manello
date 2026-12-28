@@ -197,15 +197,6 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     var yours by mutableStateOf<List<SongRow>>(emptyList())
         private set
 
-    init {
-        yours = rows()
-        // Slow on some devices, so songs open without waiting for it.
-        viewModelScope.launch {
-            withContext(Dispatchers.IO) { audio.load { !isActive } }
-            soundReady()
-        }
-    }
-
     /** Hands the piano whatever the user opened and set while the sounds were still loading. */
     private fun soundReady() {
         val p = audio.player ?: return
@@ -924,6 +915,16 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         bluetooth.onHidden()
         midi.stop()
         audio.stop()
+    }
+
+    /** Stays last, because the sounds can be there at once and everything above has to be ready for them. */
+    init {
+        yours = rows()
+        // Slow on some devices, so songs open without waiting for it.
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { audio.load { !isActive } }
+            soundReady()
+        }
     }
 
     override fun onCleared() {
