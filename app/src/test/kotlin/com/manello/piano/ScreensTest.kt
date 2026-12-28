@@ -10,8 +10,7 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.click
-import androidx.compose.ui.test.hasAnyDescendant
-import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
@@ -211,7 +210,7 @@ class ScreensTest {
         save("look")
         compose.onNodeWithText("Background picture").performTouchInput { click() }
         assertTrue("closed by a touch inside", !closed)
-        compose.onNode(hasScrollToNodeAction() and hasAnyDescendant(hasText("My photo")) and !hasAnyDescendant(hasText("Off"))).performScrollToNode(hasText("Candlelight"))
+        compose.onNodeWithTag("pictures").performScrollToNode(hasText("Candlelight"))
         compose.onNodeWithText("Candlelight").performClick()
         assertEquals("candles", look.picture)
         compose.onNodeWithText("Calm mix").performClick()

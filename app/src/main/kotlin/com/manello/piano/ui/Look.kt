@@ -36,6 +36,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
@@ -112,7 +113,7 @@ fun LookPanel(choices: LookChoices, onClose: () -> Unit) {
 @Composable
 private fun PictureRow(choices: LookChoices) {
     val pictures = LocalPictures.current
-    LazyRow(contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+    LazyRow(Modifier.testTag("pictures"), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Tile("Match the piece", null, choices.picture == Pictures.AUTO, Icons.Note) { choices.choosePicture(Pictures.AUTO) } }
         item { Tile("My photo", if (pictures?.hasOwn == true) Pictures.OWN else null, choices.picture == Pictures.OWN, Icons.Photo, choices::pickPicture) }
         for (e in pictures?.all.orEmpty().sortedBy { it.isComposer }) item(key = e.id) { Tile(e.name, e.id, choices.picture == e.id, null) { choices.choosePicture(e.id) } }
