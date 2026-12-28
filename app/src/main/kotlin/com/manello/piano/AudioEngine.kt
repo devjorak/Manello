@@ -61,7 +61,17 @@ class AudioEngine(private val context: Context) {
     fun start() {
         if (running) return
         running = true
-        worker = thread(name = "piano") { stream() }
+        worker = thread(name = "piano") {
+            while (running) {
+                try {
+                    stream()
+                } catch (e: RuntimeException) {
+                    Log.w("Manello", "The speaker is not there", e)
+                }
+                // A headset that goes away can take the stream with it. Then a new one takes over.
+                if (running) Thread.sleep(300)
+            }
+        }
     }
 
     fun stop() {

@@ -123,7 +123,6 @@ class Studio(private val context: Context, private val scope: CoroutineScope, pr
 
     /** The user picked a place, or changed their mind. */
     fun saveTo(place: Uri?) {
-        saving = null
         val file = film ?: return
         if (place != null) scope.launch {
             try {
