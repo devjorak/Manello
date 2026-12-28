@@ -5,6 +5,7 @@ import com.manello.core.Demos
 import com.manello.core.MidiReader
 import com.manello.core.Plan
 import com.manello.core.Song
+import com.manello.core.Tunes
 import com.manello.piano.ui.SongRow
 
 /** The music that comes with the app. */
@@ -19,7 +20,9 @@ class Songs(private val assets: AssetManager, private val pictures: Pictures? = 
 
     /** Section titles with their songs, in the order to show them. */
     val sections: List<Pair<String, List<SongRow>>> =
-        listOf("Start here" to START.map { id -> Demos.all.first { it.id == id }.let { row(it.id, it.title, it.composer) } }) +
+        (listOf("Start here" to START) + Tunes.sections).map { (section, ids) ->
+            section to ids.map { id -> Demos.all.first { it.id == id }.let { row(it.id, it.title, it.composer) } }
+        } +
             entries.groupBy { it.section }.map { (section, songs) -> section to songs.map { row(it.id, it.title, it.composer) } }
 
     /** Pieces that do well in the background. */

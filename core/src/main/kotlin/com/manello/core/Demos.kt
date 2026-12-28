@@ -10,9 +10,14 @@ object Demos {
         Demo("prelude", "Prelude in C major", "Bach") { prelude() },
         Demo("carousel", "Midnight Carousel", "Dark waltz, made for Manello") { carousel() },
         Demo("threehands", "Three Hands Needed", "Made to be impossible") { threeHands() },
-    )
+    ) + Tunes.all
 
-    private class Writer(
+    internal fun pitch(name: String): Int {
+        val step = intArrayOf(9, 11, 0, 2, 4, 5, 7)[name[0] - 'A']
+        return (name.last().digitToInt() + 1) * 12 + step + name.count { it == '#' } - name.count { it == 'b' }
+    }
+
+    internal class Writer(
         val title: String, private val bpm: Double, private val top: Int, private val bottom: Int, private val pickup: Double = 0.0,
         /** Sharps in the key when positive, flats when negative. */
         private val fifths: Int = 0,
@@ -35,12 +40,10 @@ object Demos {
             return this
         }
 
-        private fun pitch(name: String): Int {
-            val step = intArrayOf(9, 11, 0, 2, 4, 5, 7)[name[0] - 'A']
-            return (name.last().digitToInt() + 1) * 12 + step + name.count { it == '#' } - name.count { it == 'b' }
-        }
-
         fun song(): Song {
+            // Two hands can't share a key. The right one has the tune, so it wins.
+            val right = notes.filter { it.track == 0 }
+            notes.removeAll { n -> n.track == 1 && right.any { it.pitch == n.pitch && it.beat < n.beat + n.beats - 1e-6 && it.beat + it.beats > n.beat + 1e-6 } }
             val sorted = notes.sortedWith(noteOrder)
             val full = top * 4.0 / bottom
             val total = sorted.maxOf { it.beat + it.beats }
