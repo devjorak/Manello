@@ -13,14 +13,19 @@ import com.manello.core.Keyboard
 import com.manello.core.LiveHands
 import com.manello.piano.ui.Held
 import com.manello.piano.ui.Trail
-import java.util.concurrent.Executors
+import java.util.concurrent.LinkedBlockingQueue
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 
 /** What the player does right now: keys, fingers, and the hands that go with them. */
 class LivePiano(size: HandSize, private val onKey: (Trail) -> Unit = {}, private val onLift: () -> Unit = {}) {
     private val brain = LiveHands(size)
 
-    /** Choosing a finger takes a moment on a slow phone, and drawing must not wait for it. */
-    private val thinker = Executors.newSingleThreadExecutor { Thread(it, "fingers").apply { isDaemon = true } }
+    /**
+     * Choosing a finger takes a moment on a slow phone, and drawing must not wait for it.
+     * A key can still come up after [close], when the app is left with the hands on the piano. That is ignored.
+     */
+    private val thinker = ThreadPoolExecutor(1, 1, 0, TimeUnit.SECONDS, LinkedBlockingQueue(), { Thread(it, "fingers").apply { isDaemon = true } }, ThreadPoolExecutor.DiscardPolicy())
     private val main = Handler(Looper.getMainLooper())
     private val began = System.nanoTime()
 
