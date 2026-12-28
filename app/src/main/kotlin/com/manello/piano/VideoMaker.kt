@@ -183,13 +183,14 @@ class VideoMaker(
                         val n = minOf(total - at, minOf(buffer.remaining() / 4, 1024).toLong()).toInt()
                         // The silence before the song is as long as its first notes take to fall.
                         val quiet = (silent - at).coerceIn(0, n.toLong()).toInt()
-                        val block = FloatArray(n - quiet)
+                        val block = FloatArray((n - quiet) * 2)
                         if (block.isNotEmpty()) piano.render(block)
                         for (k in 0 until n) {
                             val fade = minOf(1f, if (fadeIn == 0) 1f else (at + k) / fadeIn.toFloat(), (total - at - k) / fadeOut.toFloat())
-                            val v = (if (k < quiet) 0f else block[k - quiet]) * fade
-                            val s = (v.coerceIn(-1f, 1f) * 32_767).toInt().toShort()
-                            buffer.putShort(s).putShort(s)
+                            for (side in 0..1) {
+                                val v = (if (k < quiet) 0f else block[(k - quiet) * 2 + side]) * fade
+                                buffer.putShort((v.coerceIn(-1f, 1f) * 32_767).toInt().toShort())
+                            }
                         }
                         val time = at * 1_000_000 / rate
                         at += n

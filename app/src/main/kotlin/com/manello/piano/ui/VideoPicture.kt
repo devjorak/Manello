@@ -125,14 +125,15 @@ class VideoPicture(
     fun DrawScope.paint(time: Double, since: Double) {
         drawImage(still)
         val v = view(time)
-        val ahead = ((keyTop - fallTop) / density / 120.0).coerceIn(1.4, 3.0)
+        val ahead = ((keyTop - fallTop) / density / 145.0).coerceIn(1.3, 2.8)
         band(fallTop, keyTop.toFloat()) {
             drawStars(time, 0.8f)
             drawLanes(v)
             drawKeyName(song.scene.keyAt(time), measurer)
-            if (plan.hasName) drawWatermark(measurer, Offset(size.width - 16.dp.toPx(), size.height - 44.dp.toPx()), size = 20f)
-            drawFalling(song.scene, time, ahead, v, measurer, labels, stage.colours)
+            drawMist(song.scene, emptyList(), time, v, stage)
+            drawFalling(song.scene, time, ahead, v, measurer, labels, stage)
             drawStrikes(song.scene, emptyList(), time, v, stage)
+            if (plan.hasName) drawWatermark(measurer, Offset(size.width - 16.dp.toPx(), size.height - 44.dp.toPx()), size = 20f)
         }
         if (sheet != null) band(fallTop - sheetHeight, fallTop) { with(sheet) { draw(time) } }
         band(keyTop.toFloat(), size.height) {

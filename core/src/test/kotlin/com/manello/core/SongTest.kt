@@ -53,7 +53,7 @@ class SongTest {
         p.load(a.fingering.notes)
         p.speed = 0.5
         p.play()
-        val block = FloatArray(400)
+        val block = FloatArray(800)
         var loudest = 0f
         repeat(20) {
             p.render(block)

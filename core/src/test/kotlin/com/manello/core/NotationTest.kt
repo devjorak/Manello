@@ -74,7 +74,7 @@ class NotationTest {
             val later = Note(60, 3.0, 3.5)
             player.load(listOf(note, later).map { PlayedNote(it, Hand.RIGHT, 1, it.end) }, pedals)
             player.play()
-            val out = FloatArray((second * 1000).toInt())
+            val out = FloatArray((second * 1000).toInt() * 2)
             player.render(out)
             return abs(out.last())
         }
@@ -90,7 +90,7 @@ class NotationTest {
         val player = Player(listOf(steady), 1000)
         return steps.map {
             player.it()
-            val out = FloatArray(400)
+            val out = FloatArray(800)
             player.render(out)
             abs(out.last())
         }
@@ -123,7 +123,7 @@ class NotationTest {
         player.playOn { p, v -> sent += "$p $v" }
         player.load(listOf(PlayedNote(Note(60, 0.0, 0.5, 70), Hand.RIGHT, 1, 0.5), PlayedNote(Note(64, 0.6, 2.0, 80), Hand.RIGHT, 3, 2.0)))
         player.play()
-        val out = FloatArray(1000)
+        val out = FloatArray(2000)
         player.render(out)
         assertTrue(out.all { it == 0f })
         assertEquals(listOf("60 70", "60 0", "64 80"), sent)

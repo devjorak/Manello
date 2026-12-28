@@ -103,7 +103,7 @@ class StageScene(
 }
 
 /** Seconds of music visible above the keys. Low windows show less, so short notes stay readable. */
-private fun lookAhead(height: Dp) = (height / 120.dp).toDouble().coerceIn(1.2, 2.8)
+private fun lookAhead(height: Dp) = (height / 145.dp).toDouble().coerceIn(1.1, 2.6)
 
 private val WHITE = Color(0xFFF7F3EA)
 private val BLACK = Color(0xFF1A1C23)
@@ -149,7 +149,7 @@ fun Stage(
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx() }
         // Keys stay wide enough to read a finger number on them.
-        val minWidth = (maxWidth / if (maxWidth < 500.dp) 15.5.dp else 26.dp).toDouble().coerceAtMost(52.0) * Keyboard.WHITE_WIDTH
+        val minWidth = (maxWidth / if (maxWidth < 500.dp) 19.5.dp else 29.dp).toDouble().coerceAtMost(52.0) * Keyboard.WHITE_WIDTH
         fun view(t: Double) = window?.invoke(minWidth) ?: scene.camera.viewAt(t, minWidth)
 
         val widest = window?.invoke(minWidth)?.second ?: minWidth
@@ -183,10 +183,11 @@ fun Stage(
             drawStars(t, 0.8f)
             drawLanes(v)
             drawKeyName(scene.keyAt(t), text)
-            if (hasWatermark) drawWatermark(text, Offset(size.width - 12.dp.toPx(), size.height - 40.dp.toPx()))
-            drawFalling(scene, t, ahead, v, text, labels, look.colours)
-            drawRising(trails(), t, ahead, v, look.colours)
+            drawMist(scene, trails(), t, v, look)
+            drawFalling(scene, t, ahead, v, text, labels, look)
+            drawRising(trails(), t, ahead, v, look)
             drawStrikes(scene, trails(), t, v, look)
+            if (hasWatermark) drawWatermark(text, Offset(size.width - 12.dp.toPx(), size.height - 40.dp.toPx()))
         }
 
         Canvas(Modifier.fillMaxWidth().height(keyHeight + handRoom).offset(y = top)) {
@@ -291,19 +292,17 @@ internal fun DrawScope.drawKeyName(name: String?, text: TextMeasurer) {
     drawText(laid, topLeft = Offset(10.dp.toPx(), size.height - laid.size.height - 6.dp.toPx()))
 }
 
-private fun DrawScope.drawRising(trails: List<Trail>, time: Double, ahead: Double, view: Pair<Double, Double>, colours: NoteColours) {
+private fun DrawScope.drawRising(trails: List<Trail>, time: Double, ahead: Double, view: Pair<Double, Double>, look: StageLook) {
     val scale = size.width / view.second.toFloat()
     val perSecond = size.height / ahead.toFloat()
     for (t in trails) {
         val bottom = size.height - ((time - (t.to ?: time)) * perSecond).toFloat()
         val top = size.height - ((time - t.from) * perSecond).toFloat()
         if (bottom < 0) continue
-        val width = (if (Keyboard.isBlack(t.pitch)) Keyboard.BLACK_WIDTH else Keyboard.WHITE_WIDTH - 1.5).toFloat() * scale
-        val height = maxOf(bottom - top, 4.dp.toPx())
-        drawRoundRect(
-            fallingBrush(colours.of(t.hand), Keyboard.isBlack(t.pitch), ((Keyboard.x(t.pitch) - view.first) * scale).toFloat(), width), Offset(((Keyboard.x(t.pitch) - view.first) * scale).toFloat() - width / 2, bottom - height), Size(width, height),
-            CornerRadius(minOf(width * 0.3f, 8.dp.toPx())),
-        )
+        val width = tileWidth(t.pitch, scale, density)
+        val height = maxOf(bottom - top, width * 0.6f)
+        val heat = if (t.to == null) 1f else 0f
+        drawTile(look.tile, look.colours.of(t.hand), Offset(((Keyboard.x(t.pitch) - view.first) * scale).toFloat() - width / 2, bottom - height), Size(width, height), Keyboard.isBlack(t.pitch), heat, t.pitch * 7 + (t.from * 10).toInt())
     }
 }
 
@@ -327,46 +326,40 @@ internal fun DrawScope.drawLanes(view: Pair<Double, Double>) {
     }
 }
 
-internal fun DrawScope.drawFalling(scene: StageScene, time: Double, ahead: Double, view: Pair<Double, Double>, text: TextMeasurer, labels: NoteLabels, colours: NoteColours) {
+internal fun DrawScope.drawFalling(scene: StageScene, time: Double, ahead: Double, view: Pair<Double, Double>, text: TextMeasurer, labels: NoteLabels, look: StageLook) {
+    val colours = look.colours
     val scale = size.width / view.second.toFloat()
     fun px(mm: Double) = ((mm - view.first) * scale).toFloat()
     val perSecond = size.height / ahead.toFloat()
     // White-key notes first, so the narrow black-key ones stay on top.
     for (black in listOf(false, true)) scene.forEachBetween(time, time + ahead) { n ->
         if (Keyboard.isBlack(n.note.pitch) != black) return@forEachBetween
-        val width = (if (black) Keyboard.BLACK_WIDTH else Keyboard.WHITE_WIDTH - 1.5).toFloat() * scale
+        val width = tileWidth(n.note.pitch, scale, density)
         val bottom = size.height - ((n.note.start - time) * perSecond).toFloat()
-        val height = maxOf((n.note.duration * perSecond).toFloat() - 2f, width * 0.5f)
+        val height = maxOf((n.note.duration * perSecond).toFloat() - 2.dp.toPx(), width * 0.7f)
         val x = px(Keyboard.x(n.note.pitch)) - width / 2
-        val radius = CornerRadius(minOf(width * 0.3f, 8.dp.toPx()))
-        // Glass lit from the left, with a soft shadow that lifts it off the picture.
-        drawRoundRect(Color.Black.copy(alpha = 0.28f), Offset(x - 1.dp.toPx(), bottom - height + 2.dp.toPx()), Size(width + 2.dp.toPx(), height), radius)
-        val corner = Offset(x, bottom - height)
-        val body = Size(width, height)
-        drawRoundRect(fallingBrush(colours.of(n.hand), black, x + width / 2, width), corner, body, radius)
-        // The sounding end turns white-hot in the light of the keys.
-        if (n.note.start <= time) {
-            val reach = maxOf(width, 12.dp.toPx()) * 2.6f
-            drawRoundRect(Brush.verticalGradient(listOf(Color.Transparent, Color.White.copy(alpha = 0.75f)), size.height - reach, size.height), corner, body, radius)
-        }
-        val mine = n in scene.own
-        drawRoundRect(
-            if (mine) Palette.Ivory else lerp(colours.of(n.hand), Color.White, 0.35f).copy(alpha = 0.7f), corner, body, radius,
-            style = Stroke(if (mine) 2.dp.toPx() else 1.dp.toPx()),
-        )
+        val heat = if (n.note.start > time) 0f else minOf(1f, ((time - n.note.start) * 14).toFloat() + 0.35f)
+        drawTile(look.tile, colours.of(n.hand), Offset(x, bottom - height), Size(width, height), black, heat, n.note.pitch * 7 + (n.note.start * 10).toInt(), if (n in scene.own) Palette.Ivory else null)
         if (bottom <= size.height + 1f) {
             val name = labels.name(n.note.pitch, n.note.writtenAlter, scene.isFlat(n.note))
             val number = if (n.hand == null) "✕" else if (labels.fingers) "${n.finger}" else ""
-            val digit = minOf(width * if (black) 0.95f else 0.72f, 20.dp.toPx(), maxOf(height * 0.85f, 9.dp.toPx()))
-            val ink = if (black) Color.White else Palette.Ink
-            val low = bottom - minOf(digit * 0.72f, height / 2)
+            val digit = minOf(width * if (black) 0.86f else 0.72f, 19.dp.toPx(), maxOf(height * 0.8f, 9.dp.toPx()))
+            val ink = Color.White
+            val low = bottom - minOf(digit * 0.86f, height / 2)
             val middle = x + width / 2
+            // The ornament makes way for what has to be read.
+            if (number.isNotEmpty() || name.isNotEmpty()) {
+                val rim = 1.5.dp.toPx()
+                val tall = minOf(height - rim * 2, digit * if (number.isNotEmpty() && name.isNotEmpty() && height > digit * 2.5f) 2.5f else 1.4f)
+                val shade = lerp(Color(0xFF05060D), deep(colours.of(n.hand)), 0.3f).copy(alpha = 0.78f)
+                drawRoundRect(shade, Offset(x + rim, bottom - rim - tall), Size(width - rim * 2, tall), CornerRadius(minOf(width * 0.32f, tall / 2)))
+            }
             if (number.isNotEmpty()) label(text, number, Offset(middle, low), digit, ink)
             if (name.isNotEmpty()) {
                 // Inside the note when there is room, or else above it, where names like "Sol♯" can still be read.
                 val size = minOf(digit, width * 1.5f / maxOf(1.5f, wide(name)))
-                val y = if (number.isEmpty()) low else bottom - digit * 1.75f
-                if (size >= 8.5.dp.toPx() && (number.isEmpty() || height > digit * 2.3f)) label(text, name, Offset(middle, y), size, if (number.isEmpty()) ink else ink.copy(alpha = 0.8f))
+                val y = if (number.isEmpty()) low else bottom - digit * 1.85f
+                if (size >= 8.5.dp.toPx() && (number.isEmpty() || height > digit * 2.5f)) label(text, name, Offset(middle, y), size, if (number.isEmpty()) ink else ink.copy(alpha = 0.8f))
                 else {
                     val big = 11.5.dp.toPx()
                     val at = Offset(middle, bottom - height - big * 0.75f)
@@ -377,15 +370,6 @@ internal fun DrawScope.drawFalling(scene: StageScene, time: Double, ahead: Doubl
         }
     }
 }
-
-/** Glass lit from the left. Notes for black keys are deeper in colour. */
-private fun fallingBrush(color: Color, black: Boolean, middle: Float, width: Float): Brush {
-    val c = if (black) deep(color) else color
-    return Brush.horizontalGradient(listOf(lerp(c, Color.White, 0.22f), c, lerp(c, Color.Black, 0.14f)), middle - width / 2, middle + width / 2)
-}
-
-/** The same colour, darker and richer. */
-private fun deep(c: Color) = Color(c.red.pow(1.9f) * 0.85f, c.green.pow(1.9f) * 0.85f, c.blue.pow(1.9f) * 0.85f)
 
 /** Roughly how wide a name is, in letters. */
 private fun wide(name: String) = name.sumOf { if (it == '♯' || it == '♭') 0.8 else if (it.code > 0x3000) 1.7 else 1.0 }.toFloat()

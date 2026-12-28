@@ -2,7 +2,7 @@ Manello finds a fingering for every note and checks it against what a human hand
 
 Fingering costs are based on Parncutt, Sloboda, Clarke, Raekallio and Desain, "An Ergonomic Model of Keyboard Fingering for Melodic Fragments" (1997).
 
-Piano sound: Salamander Grand Piano by Alexander Holm, licensed under Creative Commons Attribution 3.0 (creativecommons.org/licenses/by/3.0). The samples are shortened and mixed to mono.
+Piano sound: a Steinway B grand piano from the Versilian Community Sample Library (CC0, public domain). The hall and the singing strings around it are made by the app.
 
 Music symbols: Bravura by Steinberg Media Technologies GmbH, licensed under the SIL Open Font License 1.1.
 
