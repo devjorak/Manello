@@ -7,7 +7,12 @@ class Head(val step: Int, val accidental: Int?, val finger: Int, val index: Int,
 class Chord(
     val beat: Double, val beats: Double, val x: Double, val value: Int, val dots: Int, val heads: List<Head>,
     var stemUp: Boolean = true, var beam: Int = -1,
-)
+    /** Still held when the next notes on this staff come, so it has a stem of its own. */
+    val isHeld: Boolean = false,
+) {
+    /** Set where two lines share a staff: the upper one points up, the lower one down. */
+    internal var fixedStem = false
+}
 
 class Rest(val x: Double, val value: Int, val dots: Int)
 
@@ -135,21 +140,46 @@ object Engraver {
         val shown = HashMap<Int, Int>()
         val onsets = pieces.map { it.beat }.distinct().sorted()
         val middle = if (staff == 0) 34 else 22 // B4 and D3, counted in white keys from C0
-        return pieces.groupBy { it.beat }.toSortedMap().map { (beat, group) ->
+        val out = ArrayList<Chord>()
+        for ((beat, group) in pieces.groupBy { it.beat }.toSortedMap()) {
             val next = onsets.firstOrNull { it > beat + 1e-6 } ?: (measure.beat + measure.beats)
-            val (value, dots) = valueOf(minOf(group.maxOf { it.beats }, next - beat))
-            val heads = group.distinctBy { notes[it.index].note.pitch }.sortedBy { notes[it.index].note.pitch }.map { p ->
-                val n = notes[p.index]
-                val (white, alter) = n.note.writtenAlter?.let { spellAs(n.note.pitch, it) } ?: spell(n.note.pitch, measure.fifths)
-                val usual = shown[white] ?: keyAlter(white, measure.fifths)
-                val accidental = if (alter != usual && !p.continued) alter else null
-                if (accidental != null) shown[white] = alter
-                Head(white - middle, accidental, if (p.continued) 0 else n.finger, p.index, p.continues, p.continued)
+            // Notes that sound on under the next ones are written with their full length.
+            val (held, moving) = group.partition { it.beats - (next - beat) >= HELD }
+            var beside = 0.0
+            for (part in listOf(moving, held)) {
+                if (part.isEmpty()) continue
+                val isHeld = part === held
+                val length = if (isHeld) part.minOf { it.beats } else minOf(part.maxOf { it.beats }, next - beat)
+                val (value, dots) = valueOf(length)
+                val heads = part.distinctBy { notes[it.index].note.pitch }.sortedBy { notes[it.index].note.pitch }.map { p ->
+                    val n = notes[p.index]
+                    val (white, alter) = n.note.writtenAlter?.let { spellAs(n.note.pitch, it) } ?: spell(n.note.pitch, measure.fifths)
+                    val usual = shown[white] ?: keyAlter(white, measure.fifths)
+                    val accidental = if (alter != usual && !p.continued) alter else null
+                    if (accidental != null) shown[white] = alter
+                    Head(white - middle, accidental, if (p.continued) 0 else n.finger, p.index, p.continues, p.continued)
+                }
+                // Two heads side by side need room when the lines are only a step apart.
+                if (isHeld && moving.isNotEmpty() && heads.any { h -> out.last().heads.any { Math.abs(it.step - h.step) <= 1 } }) beside = 1.3
+                val stemUp = heads.first().step + heads.last().step < 0
+                out += Chord(beat, if (isHeld) length else next - beat, place.getValue(beat) + beside, value, dots, heads, stemUp, isHeld = isHeld)
             }
-            val stemUp = heads.first().step + heads.last().step < 0
-            Chord(beat, next - beat, place.getValue(beat), value, dots, heads, stemUp)
         }
+        for (long in out) if (long.isHeld) {
+            val under = out.filter { !it.isHeld && it.beat > long.beat - 1e-6 && it.beat < long.beat + long.beats - 1e-6 }
+            if (under.isEmpty()) continue
+            fun height(c: Chord) = (c.heads.first().step + c.heads.last().step) / 2.0
+            long.stemUp = height(long) > under.map(::height).average()
+            for (c in under) {
+                c.stemUp = !long.stemUp
+                c.fixedStem = true
+            }
+        }
+        return out
     }
+
+    /** Quarter notes by which a note has to outlast the next one to count as held. */
+    private const val HELD = 0.49
 
     private fun valueOf(beats: Double): Pair<Int, Int> {
         val best = VALUES.firstOrNull { it.first <= beats + 1e-3 } ?: VALUES.last()
@@ -188,9 +218,9 @@ object Engraver {
 
     private fun beam(chords: List<Chord>, measure: Measure) {
         val unit = if (measure.denominator == 8 && measure.numerator % 3 == 0) 1.5 else 1.0
-        chords.filter { it.value >= 8 }.groupBy { Math.floor((it.beat - measure.beat) / unit + 1e-6).toInt() }.forEach { (group, list) ->
+        chords.filter { it.value >= 8 && !it.isHeld }.groupBy { Math.floor((it.beat - measure.beat) / unit + 1e-6).toInt() }.forEach { (group, list) ->
             if (list.size < 2) return@forEach
-            val up = list.sumOf { it.heads.first().step + it.heads.last().step } < 0
+            val up = list.firstOrNull { it.fixedStem }?.stemUp ?: (list.sumOf { it.heads.first().step + it.heads.last().step } < 0)
             for (c in list) {
                 c.beam = group
                 c.stemUp = up

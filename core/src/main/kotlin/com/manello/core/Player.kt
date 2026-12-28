@@ -40,6 +40,16 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
 
     @Volatile var muted: Set<Hand> = emptySet()
 
+    /** 1.0 is as loud as recorded. Changes glide, so that nothing cracks. */
+    @Volatile var volume = 1f
+    private var gain = 1f
+
+    /** Seconds between clicks of the metronome and clicks in a bar, or null. */
+    @Volatile var metronome: Pair<Double, Int>? = null
+    private var ticking: Pair<Double, Int>? = null
+    private var tickAt = 0.0
+    private var tick = 0
+
     /** Seconds to repeat between, or null. */
     @Volatile var loop: ClosedFloatingPointRange<Double>? = null
 
@@ -142,9 +152,37 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
             }
             done += chunk
         }
+        val glide = 1 - Math.exp(-1.0 / (sampleRate * 0.08)).toFloat()
+        for (i in out.indices) {
+            gain += (volume - gain) * glide
+            out[i] *= gain
+        }
+        click(out)
         for (i in out.indices) {
             val x = out[i]
             out[i] = if (x > 0.8f || x < -0.8f) Math.tanh(x.toDouble()).toFloat().let { it * SOFT_CLIP } else x
+        }
+    }
+
+    /** A short wooden tap, higher on the first beat of a bar. */
+    private fun click(out: FloatArray) {
+        val wanted = metronome
+        if (wanted != ticking) {
+            ticking = wanted
+            tickAt = 0.0
+            tick = 0
+        }
+        val (every, bar) = wanted ?: return
+        for (i in out.indices) {
+            if (tickAt < 0.05) {
+                val pitch = if (tick % bar == 0) 1760.0 else 1175.0
+                out[i] += (Math.sin(2 * Math.PI * pitch * tickAt) * Math.exp(-tickAt * 90) * 0.28).toFloat()
+            }
+            tickAt += 1.0 / sampleRate
+            if (tickAt >= every) {
+                tickAt -= every
+                tick++
+            }
         }
     }
 

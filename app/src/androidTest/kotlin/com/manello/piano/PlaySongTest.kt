@@ -5,7 +5,8 @@ import android.net.Uri
 import android.util.Log
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onAllNodesWithText
@@ -13,7 +14,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.After
@@ -44,9 +45,10 @@ class PlaySongTest {
     }
 
     private fun open(title: String) {
-        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(title))
+        compose.onNode(hasSetTextAction()).performTextReplacement(title)
+        compose.waitForIdle()
         compose.mainClock.autoAdvance = false
-        compose.onNodeWithText(title).performClick()
+        compose.onNode(hasText(title) and hasClickAction() and !hasSetTextAction()).performClick()
     }
 
     private fun goHome() {
@@ -117,7 +119,7 @@ class PlaySongTest {
         compose.runOnUiThread { model.open(Uri.fromFile(file)) }
         compose.waitUntilAtLeastOneExists(hasText("Can't open this file"), 10_000)
         compose.onNodeWithText("OK").performClick()
-        compose.onNodeWithText("Open MIDI or sheet music").assertIsDisplayed()
+        compose.onNodeWithText("Open a file").assertIsDisplayed()
     }
 
     /** Screens that never stand still would keep the test waiting, so it moves their clock itself. */
@@ -184,6 +186,51 @@ class PlaySongTest {
             compose.runOnUiThread { model.seek(second) }
             picture("fantaisie-$i")
         }
+    }
+
+    @Test fun playingBecomesSheetMusic() {
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { model.freePlay() }
+        runUntil(3) { false }
+        compose.onNodeWithText("Write sheet music").performClick()
+        val tune = listOf(60, 62, 64, 65, 67, 67, 64, 60)
+        for ((i, key) in tune.withIndex()) {
+            compose.runOnUiThread { model.press(key) }
+            runUntil(1) { false }
+            compose.runOnUiThread { model.lift(key) }
+            if (i % 2 == 1) compose.runOnUiThread { model.press(48) }
+            Thread.sleep(80)
+            if (i % 2 == 1) compose.runOnUiThread { model.lift(48) }
+        }
+        assertTrue(runUntil(5) { model.recorder.sheet.written.notes.count { it.note.pitch in tune } >= tune.size })
+        picture("writing")
+        compose.onNodeWithText("Done").performClick()
+        runUntil(1) { false }
+        compose.onNodeWithText("Save").performClick()
+        waitForVerdict("Possible")
+        assertEquals("My music", (model.screen as AppModel.Screen.Playing).song.title)
+        picture("written")
+        compose.runOnUiThread { model.remove(model.yours.first().id) }
+    }
+
+    @Test fun backgroundMusicPlaysOnTheHomeScreenOnly() {
+        assertTrue(runUntil(60) { model.look.pieces.isNotEmpty() && model.isReady })
+        compose.runOnUiThread { model.look.chooseMusic("gymnopedie-1") }
+        assertTrue("no music", runUntil(20) { model.music.isSounding })
+        open("Ode to Joy")
+        waitForVerdict("Possible")
+        assertTrue("music goes on in a piece", runUntil(5) { !model.music.isSounding })
+        compose.runOnUiThread { model.look.chooseMusic(BackgroundMusic.OFF) }
+    }
+
+    @Test fun homeAndBackgrounds() {
+        picture("home")
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithContentDescription("Background and music").performClick()
+        compose.onNodeWithText("Candlelight").performClick()
+        assertEquals("candles", model.picture)
+        picture("look")
+        compose.runOnUiThread { model.choosePicture(Pictures.AUTO) }
     }
 
     @Test fun freePlayOpens() {

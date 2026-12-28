@@ -6,6 +6,7 @@ import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
@@ -14,6 +15,9 @@ import com.manello.core.Hand
 /** One colour per hand, used for falling notes, keys, gloves and the score alike. */
 object Palette {
     val Stage = Color(0xFF12141A)
+    /** Behind everything, and what pictures fade into. */
+    val Night = Color(0xFF0C0D13)
+    val Gold = Color(0xFFE9C27C)
     val Panel = Color(0xFF1C1F28)
     val Raised = Color(0xFF282C38)
     val Line = Color(0xFF353A48)
@@ -37,11 +41,11 @@ fun ManelloTheme(content: @Composable () -> Unit) {
     val base = Typography()
     MaterialTheme(
         colorScheme = darkColorScheme(
-            primary = Palette.Ivory,
+            primary = Palette.Gold,
             onPrimary = Palette.Ink,
             secondary = Palette.Right,
             onSecondary = Palette.Ink,
-            background = Palette.Stage,
+            background = Palette.Night,
             onBackground = Palette.Ivory,
             surface = Palette.Stage,
             onSurface = Palette.Ivory,
@@ -57,8 +61,10 @@ fun ManelloTheme(content: @Composable () -> Unit) {
             error = Palette.Trouble,
         ),
         typography = base.copy(
-            displaySmall = TextStyle(fontSize = 38.sp, lineHeight = 42.sp, fontWeight = FontWeight.Bold, letterSpacing = (-0.03).em),
-            titleLarge = base.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+            displayMedium = TextStyle(fontFamily = FontFamily.Serif, fontSize = 50.sp, lineHeight = 54.sp, fontWeight = FontWeight.Medium, letterSpacing = (-0.02).em),
+            headlineMedium = base.headlineMedium.copy(fontFamily = FontFamily.Serif),
+            titleLarge = base.titleLarge.copy(fontFamily = FontFamily.Serif, fontWeight = FontWeight.SemiBold),
+            titleSmall = base.titleSmall.copy(fontWeight = FontWeight.SemiBold),
             titleMedium = base.titleMedium.copy(fontWeight = FontWeight.SemiBold),
         ),
         content = content,

@@ -16,7 +16,7 @@ import com.manello.piano.ui.Trail
 import java.util.concurrent.Executors
 
 /** What the player does right now: keys, fingers, and the hands that go with them. */
-class LivePiano(size: HandSize) {
+class LivePiano(size: HandSize, private val onKey: (Trail) -> Unit = {}, private val onLift: () -> Unit = {}) {
     private val brain = LiveHands(size)
 
     /** Choosing a finger takes a moment on a slow phone, and drawing must not wait for it. */
@@ -34,7 +34,8 @@ class LivePiano(size: HandSize) {
     private var centre = Keyboard.x(60)
     private var width = 0.0
 
-    private fun clock() = (System.nanoTime() - began) / 1e9
+    /** Seconds on the clock that every key is timed with. */
+    fun clock() = (System.nanoTime() - began) / 1e9
 
     /** Everything here is called on the main thread. */
     fun press(pitch: Int, velocity: Int) {
@@ -44,7 +45,9 @@ class LivePiano(size: HandSize) {
             val down = brain.held()
             main.post {
                 held = down.associate { it.note.pitch to Held(it.hand, it.finger) }
-                trails = trails.filter { it.to.let { end -> end == null || end > at - 4 } } + Trail(pitch, n?.hand, n?.finger ?: 0, at, null)
+                val trail = Trail(pitch, n?.hand, n?.finger ?: 0, at, null, velocity)
+                trails = trails.filter { it.to.let { end -> end == null || end > at - 4 } } + trail
+                onKey(trail)
             }
         }
     }
@@ -56,6 +59,7 @@ class LivePiano(size: HandSize) {
             main.post {
                 held = held - pitch
                 trails.lastOrNull { it.pitch == pitch && it.to == null }?.to = at
+                onLift()
             }
         }
     }

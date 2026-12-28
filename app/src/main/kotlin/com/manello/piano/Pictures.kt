@@ -1,0 +1,102 @@
+package com.manello.piano
+
+import android.content.Context
+import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.net.Uri
+import android.util.LruCache
+import java.io.File
+import java.io.IOException
+import java.text.Normalizer
+
+/** Without capitals and accents, so that "fur elise" finds "Für Elise". */
+fun plain(text: String) = Normalizer.normalize(text.trim().lowercase(), Normalizer.Form.NFD).filter { it.code < 0x300 || it.code > 0x36F }
+
+/** The pictures behind the music: scenes, composers, and one of the user's own. */
+class Pictures(private val context: Context) {
+    /** [words] are what a composer's name contains. Scenes have none. */
+    class Entry(val id: String, val name: String, val words: List<String>, val credit: String) {
+        val isComposer get() = words.isNotEmpty()
+    }
+
+    val all: List<Entry> = context.assets.open("pictures/index.tsv").bufferedReader().useLines { lines ->
+        lines.filter { it.isNotEmpty() }.map { it.split('\t') }.map { Entry(it[0], it[1], it[2].split(',').filter(String::isNotEmpty), it[3]) }.toList()
+    }
+    private val scenes = all.filter { !it.isComposer }
+
+    private val own = File(context.filesDir, "background.jpg")
+    val hasOwn get() = own.exists()
+
+    private val cache = object : LruCache<String, Bitmap>(48_000) {
+        override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024
+    }
+
+    /** The composer named in [text], or else a scene that always is the same for the same text. */
+    fun matching(text: String): String {
+        val name = plain(text)
+        return all.firstOrNull { e -> e.words.any { it in name } }?.id ?: scenes[Math.floorMod(name.hashCode(), scenes.size)].id
+    }
+
+    /** What to show for a song when the user chose [choice]. Null is the night sky, which needs no picture. */
+    fun behind(choice: String, song: String): String? = when (choice) {
+        SKY -> null
+        AUTO -> matching(song)
+        OWN -> if (hasOwn) OWN else null
+        else -> all.firstOrNull { it.id == choice }?.id
+    }
+
+    fun cached(id: String, size: Int): Bitmap? = cache.get("$id $size")
+
+    /** Reads a picture at least [size] pixels wide, if it has that many. Slow, so not on the main thread. */
+    fun load(id: String, size: Int): Bitmap? {
+        cached(id, size)?.let { return it }
+        fun open() = if (id == OWN) own.inputStream() else context.assets.open("pictures/$id.jpg")
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            open().use { BitmapFactory.decodeStream(it, null, bounds) }
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = 1
+                while (minOf(bounds.outWidth, bounds.outHeight) / (inSampleSize * 2) >= size) inSampleSize *= 2
+            }
+            open().use { BitmapFactory.decodeStream(it, null, options) }?.also { cache.put("$id $size", it) }
+        } catch (missing: IOException) {
+            null
+        }
+    }
+
+    /** Keeps a copy of a photo the user picked, turned the right way up and no bigger than a screen. */
+    fun keepOwn(uri: Uri) {
+        val source = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IOException("No picture")
+        val picture = if (android.os.Build.VERSION.SDK_INT >= 28) {
+            ImageDecoder.decodeBitmap(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(source))) { decoder, info, _ ->
+                decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                val most = maxOf(info.size.width, info.size.height)
+                if (most > LARGEST) decoder.setTargetSize(maxOf(1, info.size.width * LARGEST / most), maxOf(1, info.size.height * LARGEST / most))
+            }
+        } else {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(source, 0, source.size, bounds)
+            val options = BitmapFactory.Options().apply {
+                inSampleSize = 1
+                while (maxOf(bounds.outWidth, bounds.outHeight) / inSampleSize > LARGEST) inSampleSize *= 2
+            }
+            BitmapFactory.decodeByteArray(source, 0, source.size, options) ?: throw IOException("Not a picture")
+        }
+        val fresh = File(context.filesDir, "background.new")
+        fresh.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 88, it) }
+        fresh.renameTo(own)
+        cache.evictAll()
+    }
+
+    /** Where the pictures come from. */
+    fun credits() = all.filter { it.credit.isNotEmpty() }.joinToString("\n") { "${it.name}: ${it.credit}" }
+
+    companion object {
+        /** The composer of the piece. */
+        const val AUTO = "auto"
+        const val SKY = "sky"
+        const val OWN = "own"
+        private const val LARGEST = 2000
+    }
+}

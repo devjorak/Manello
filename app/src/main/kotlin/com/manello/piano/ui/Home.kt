@@ -1,0 +1,247 @@
+package com.manello.piano.ui
+
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.dp
+import com.manello.piano.plain
+
+/** A song to pick. [picture] is what it looks like. */
+class SongRow(val id: String, val title: String, val subtitle: String, val canDelete: Boolean, val picture: String? = null)
+
+@Composable
+fun HomeScreen(
+    yours: List<SongRow>,
+    sections: List<Pair<String, List<SongRow>>>,
+    onOpenFile: () -> Unit,
+    onFreePlay: () -> Unit,
+    onOpen: (String) -> Unit,
+    onDelete: (String) -> Unit,
+    onAbout: () -> Unit,
+    onLook: () -> Unit = {},
+    /** The picture behind the title. */
+    hero: String? = "candles",
+) {
+    var deleting by remember { mutableStateOf<SongRow?>(null) }
+    var search by rememberSaveable { mutableStateOf("") }
+    fun List<SongRow>.found() = filter { s -> plain(search).split(' ').all { it in plain("${s.title} ${s.subtitle}") } }
+    BoxWithConstraints(Modifier.fillMaxSize().background(Palette.Night)) {
+        val insets = WindowInsets.safeDrawing.asPaddingValues()
+        val heroHeight = minOf(maxHeight * 0.56f, 430.dp)
+        val side = maxOf(20.dp, (maxWidth - 1100.dp) / 2)
+        LazyColumn(Modifier.fillMaxSize(), contentPadding = PaddingValues(bottom = insets.calculateBottomPadding() + 16.dp)) {
+            item { Hero(hero, heroHeight, insets.calculateTopPadding(), side, onOpenFile, onFreePlay, onLook) }
+            item {
+                OutlinedTextField(
+                    search, { search = it }, Modifier.fillMaxWidth().padding(horizontal = side, vertical = 12.dp),
+                    placeholder = { Text("Search songs or composers") }, singleLine = true, shape = CircleShape,
+                    leadingIcon = { Icon(Icons.Search, null, tint = Palette.Muted) },
+                    trailingIcon = if (search.isEmpty()) null else {
+                        { IconButton({ search = "" }) { Icon(Icons.Close, "Clear search", tint = Palette.Muted) } }
+                    },
+                )
+            }
+            if (search.isBlank()) {
+                item { Composers(sections.flatMap { it.second }, side) { search = it } }
+                if (yours.isNotEmpty()) {
+                    item { SectionTitle("Your music", side) }
+                    item { Cards(yours, side, onOpen) { deleting = it } }
+                }
+                for ((name, songs) in sections) {
+                    item(key = name) { SectionTitle(name, side) }
+                    item(key = "$name songs") { Cards(songs, side, onOpen, null) }
+                }
+            } else {
+                val mine = yours.found()
+                val shown = sections.flatMap { it.second }.found()
+                items(mine, key = { "yours ${it.id}" }) { SongLine(it, side, onOpen) { deleting = it } }
+                items(shown, key = { it.id }) { SongLine(it, side, onOpen, null) }
+                if (mine.isEmpty() && shown.isEmpty()) item {
+                    Text(
+                        "No song with that name here. You can open a MIDI or sheet music file of it above.",
+                        Modifier.padding(horizontal = side, vertical = 16.dp), color = Palette.Muted,
+                    )
+                }
+            }
+            item {
+                TextButton(onAbout, Modifier.padding(start = side - 12.dp, top = 12.dp)) { Text("About and credits", color = Palette.Muted) }
+            }
+        }
+    }
+    deleting?.let { song ->
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Remove ${song.title}?") },
+            text = { Text("It is removed from Manello. A file you opened it from stays where it is.") },
+            confirmButton = {
+                TextButton({
+                    deleting = null
+                    onDelete(song.id)
+                }) { Text("Remove", color = Palette.Trouble) }
+            },
+            dismissButton = { TextButton({ deleting = null }) { Text("Keep") } },
+            containerColor = Palette.Panel,
+        )
+    }
+}
+
+@Composable
+private fun Hero(picture: String?, height: Dp, top: Dp, side: Dp, onOpenFile: () -> Unit, onFreePlay: () -> Unit, onLook: () -> Unit) {
+    Box(Modifier.fillMaxWidth().height(height)) {
+        val image = picture(picture, 1200)
+        if (image != null) Image(image, null, Modifier.fillMaxSize(), contentScale = ContentScale.Crop)
+        Box(
+            Modifier.fillMaxSize().background(
+                Brush.verticalGradient(0f to Palette.Night.copy(alpha = 0.55f), 0.3f to Color.Transparent, 0.55f to Palette.Night.copy(alpha = 0.35f), 1f to Palette.Night),
+            ),
+        )
+        IconButton(onLook, Modifier.align(Alignment.TopEnd).padding(top = top + 8.dp, end = 12.dp).background(Palette.Night.copy(alpha = 0.5f), CircleShape)) {
+            Icon(Icons.Look, "Background and music", tint = Palette.Ivory)
+        }
+        Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = side)) {
+            Text("Manello", style = MaterialTheme.typography.displayMedium, color = Palette.Ivory)
+            Text("See the best finger for every note.", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyLarge, color = Palette.Ivory.copy(alpha = 0.85f))
+            Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Action("Play the piano", "With hands beside you", Icons.Keys, Palette.Gold, Palette.Ink, Modifier.weight(1f), onFreePlay)
+                Action("Open a file", "MIDI or MusicXML", Icons.Open, Palette.Raised, Palette.Ivory, Modifier.weight(1f), onOpenFile)
+            }
+        }
+    }
+}
+
+@Composable
+private fun Action(title: String, detail: String, icon: ImageVector, color: Color, text: Color, modifier: Modifier, onClick: () -> Unit) {
+    Surface(onClick, modifier.height(104.dp), shape = RoundedCornerShape(20.dp), color = color, contentColor = text) {
+        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.SpaceBetween) {
+            Icon(icon, null, Modifier.size(26.dp))
+            Column {
+                Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(detail, style = MaterialTheme.typography.bodySmall, color = text.copy(alpha = 0.72f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+    }
+}
+
+/** Round portraits. One tap shows everything by that composer. */
+@Composable
+private fun Composers(songs: List<SongRow>, side: Dp, onPick: (String) -> Unit) {
+    val pictures = LocalPictures.current ?: return
+    val shown = remember(songs, pictures) {
+        val here = songs.mapNotNull { it.picture }.toSet()
+        pictures.all.filter { it.isComposer && it.id in here }
+    }
+    if (shown.isEmpty()) return
+    LazyRow(contentPadding = PaddingValues(horizontal = side, vertical = 8.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+        items(shown, key = { it.id }) { c ->
+            Column(
+                Modifier.width(72.dp).clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClickLabel = "Show pieces by ${c.name}") { onPick(c.name) },
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Portrait(c.id, c.name, Modifier.size(64.dp).clip(CircleShape).border(1.5.dp, Palette.Gold.copy(alpha = 0.6f), CircleShape))
+                Text(
+                    c.name, Modifier.padding(top = 6.dp, bottom = 4.dp), style = MaterialTheme.typography.labelMedium, color = Palette.Ivory,
+                    maxLines = 1, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center,
+                )
+            }
+        }
+    }
+}
+
+/** A picture, or the first letter of [name] until there is one. */
+@Composable
+fun Portrait(id: String?, name: String, modifier: Modifier) {
+    val image = picture(id, 220)
+    Box(modifier.background(Brush.linearGradient(listOf(Palette.Raised, Palette.Panel))), contentAlignment = Alignment.Center) {
+        if (image != null) Image(image, null, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.Crop)
+        else Text(name.take(1), style = MaterialTheme.typography.headlineMedium, color = Palette.Muted)
+    }
+}
+
+@Composable
+private fun SectionTitle(text: String, side: Dp) = Text(
+    text, Modifier.padding(start = side, end = side, top = 22.dp, bottom = 10.dp),
+    style = MaterialTheme.typography.titleLarge, color = Palette.Ivory,
+)
+
+@Composable
+private fun Cards(songs: List<SongRow>, side: Dp, onOpen: (String) -> Unit, onDelete: ((SongRow) -> Unit)?) {
+    LazyRow(contentPadding = PaddingValues(horizontal = side), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        items(songs, key = { it.id }) { song ->
+            Box(Modifier.width(148.dp).height(190.dp).clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button) { onOpen(song.id) }) {
+                Portrait(song.picture, song.title, Modifier.fillMaxSize())
+                Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.25f to Color.Transparent, 0.62f to Palette.Night.copy(alpha = 0.78f), 1f to Palette.Night.copy(alpha = 0.95f))))
+                Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
+                    Text(song.title, style = MaterialTheme.typography.titleSmall, color = Palette.Ivory, maxLines = 3, overflow = TextOverflow.Ellipsis)
+                    Text(song.subtitle, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = Palette.Ivory.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (onDelete != null && song.canDelete) IconButton({ onDelete(song) }, Modifier.align(Alignment.TopEnd)) {
+                    Icon(Icons.Delete, "Remove ${song.title}", Modifier.background(Palette.Night.copy(alpha = 0.55f), CircleShape).padding(6.dp).size(18.dp), tint = Palette.Ivory)
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SongLine(song: SongRow, side: Dp, onOpen: (String) -> Unit, onDelete: (() -> Unit)?) {
+    Row(
+        Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(song.id) }.heightIn(min = 68.dp).padding(start = side, end = side - 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Portrait(song.picture, song.title, Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)))
+        Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 10.dp)) {
+            Text(song.title, style = MaterialTheme.typography.bodyLarge, color = Palette.Ivory, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(song.subtitle, style = MaterialTheme.typography.bodyMedium, color = Palette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        }
+        if (onDelete != null) IconButton(onDelete) { Icon(Icons.Delete, "Remove ${song.title}", tint = Palette.Muted) }
+        else Icon(Icons.Next, null, Modifier.padding(end = 12.dp), tint = Palette.Muted)
+    }
+}
