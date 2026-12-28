@@ -592,6 +592,7 @@ internal fun <T> Choices(title: String, detail: String?, all: List<T>, chosen: T
 private fun FingerPicker(song: LoadedSong, note: PlayedNote, index: Int, transport: Transport, onClose: () -> Unit) {
     val name = NoteLabels(names = transport.labels.names.takeIf { it != NameStyle.NONE } ?: NameStyle.LETTERS, accidentals = transport.labels.accidentals)
         .name(note.note.pitch, note.note.writtenAlter, song.scene.isFlat(note.note))
+    val colours = LocalStageLook.current.colours
     fun pick(hand: Hand?, finger: Int) {
         onClose()
         transport.changeFinger(index, hand, finger)
@@ -612,7 +613,7 @@ private fun FingerPicker(song: LoadedSong, note: PlayedNote, index: Int, transpo
                                 val chosen = note.hand == hand && note.finger == f
                                 Surface(
                                     { if (chosen) onClose() else pick(hand, f) }, Modifier.size(48.dp).describe("${if (hand == Hand.LEFT) "Left" else "Right"} finger $f"),
-                                    shape = CircleShape, color = if (chosen) Palette.of(hand) else Palette.Raised, contentColor = if (chosen) Palette.Ink else Palette.of(hand),
+                                    shape = CircleShape, color = if (chosen) colours.of(hand) else Palette.Raised, contentColor = if (chosen) Palette.Ink else colours.of(hand),
                                 ) { Box(contentAlignment = Alignment.Center) { Text("$f", style = MaterialTheme.typography.titleLarge) } }
                             }
                         }

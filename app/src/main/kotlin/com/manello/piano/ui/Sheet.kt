@@ -112,8 +112,9 @@ fun SheetLine(
     playhead: Float = PLAYHEAD,
 ) {
     val measurer = rememberTextMeasurer(cacheSize = 128)
+    val colours = LocalStageLook.current.colours
     val frames = remember(score) { Frames(score.bars) }
-    val brush = remember(musicFont, measurer, score) { SheetBrush(measurer, musicFont).also { it.clefOf = score::clefAt } }
+    val brush = remember(musicFont, measurer, score, colours) { SheetBrush(measurer, musicFont, colours).also { it.clefOf = score::clefAt } }
     val now by rememberUpdatedState(time)
     val seek by rememberUpdatedState(onSeek)
 
@@ -147,9 +148,9 @@ fun SheetLine(
 }
 
 /** The sliding score for pictures that are not on the screen. */
-internal class SheetStrip(private val score: Score, private val notes: List<PlayedNote>, private val tempo: TempoMap, measurer: TextMeasurer, musicFont: FontFamily) {
+internal class SheetStrip(private val score: Score, private val notes: List<PlayedNote>, private val tempo: TempoMap, measurer: TextMeasurer, musicFont: FontFamily, colours: NoteColours) {
     private val frames = Frames(score.bars)
-    private val brush = SheetBrush(measurer, musicFont).also { it.clefOf = score::clefAt }
+    private val brush = SheetBrush(measurer, musicFont, colours).also { it.clefOf = score::clefAt }
 
     /** Fills all of the space. */
     fun DrawScope.draw(time: Double) {
@@ -175,6 +176,7 @@ fun SheetPage(
     modifier: Modifier = Modifier,
 ) {
     val measurer = rememberTextMeasurer(cacheSize = 256)
+    val colours = LocalStageLook.current.colours
     BoxWithConstraints(modifier.background(Palette.Paper)) {
         val room = maxWidth / SPACE - 2
         val page = remember(natural, room) { Engraver.page(natural, room.toDouble()) }
@@ -192,7 +194,7 @@ fun SheetPage(
         LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
             itemsIndexed(systems) { i, bars ->
                 val frame = remember(bars) { Frame.of(bars) }
-                val brush = remember(musicFont, measurer, frame) { SheetBrush(measurer, musicFont).also {
+                val brush = remember(musicFont, measurer, frame, colours) { SheetBrush(measurer, musicFont, colours).also {
                         it.clefOf = score::clefAt
                         it.frame = frame
                     } }
@@ -219,7 +221,7 @@ fun SheetPage(
 
 private val SPACE = 6.dp
 
-private class SheetBrush(private val text: TextMeasurer, private val font: FontFamily) {
+private class SheetBrush(private val text: TextMeasurer, private val font: FontFamily, private val colours: NoteColours) {
     var frame = Frame.of(emptyList())
     private val upper get() = frame.upper
     private val lower get() = frame.lower
@@ -296,7 +298,7 @@ private class SheetBrush(private val text: TextMeasurer, private val font: FontF
     }
 
     private fun DrawScope.highlight(x: Float) =
-        drawRect(Palette.Right.copy(alpha = 0.22f), Offset(x - space * 0.4f, 0f), Size(space * 2.2f, size.height))
+        drawRect(colours.right.copy(alpha = 0.28f), Offset(x - space * 0.4f, 0f), Size(space * 2.2f, size.height))
 
     private fun DrawScope.header(score: Score, bar: Bar?, beat: Double, left: Float, width: Float) {
         staves(left, left + width)
@@ -372,11 +374,7 @@ private class SheetBrush(private val text: TextMeasurer, private val font: FontF
                     Ink.MUSIC -> glyph(sign.text, at.x, at.y, Palette.Ink, isCentred = true)
                     Ink.SMALL_MUSIC -> glyph(sign.text, at.x, at.y, Palette.Ink, 0.7f, isCentred = true)
                     Ink.NUMBER -> glyph(sign.text.map { '\uE880' + (it - '0') }.joinToString(""), at.x, at.y + space * 0.72f, Palette.Ink, isCentred = true)
-                    Ink.FINGER, Ink.SMALL_FINGER -> words(sign.text, at, space * if (sign.ink == Ink.FINGER) 1.5f else 1.1f, when (sign.hand) {
-                        Hand.RIGHT -> SOUNDING_RIGHT
-                        Hand.LEFT -> SOUNDING_LEFT
-                        null -> Palette.Trouble
-                    })
+                    Ink.FINGER, Ink.SMALL_FINGER -> words(sign.text, at, space * if (sign.ink == Ink.FINGER) 1.5f else 1.1f, colours.ink(sign.hand))
                     Ink.WORDS -> words(sign.text, at, space * 1.6f, Palette.Ink)
                 }
             }
@@ -445,7 +443,7 @@ private class SheetBrush(private val text: TextMeasurer, private val font: FontF
         val note = notes[index]
         return when {
             note.hand == null -> Palette.Trouble
-            time >= note.note.start - 0.02 && time < maxOf(note.note.end, note.note.start + 0.12) -> if (staff == 0) SOUNDING_RIGHT else SOUNDING_LEFT
+            time >= note.note.start - 0.02 && time < maxOf(note.note.end, note.note.start + 0.12) -> colours.ink(if (staff == 0) Hand.RIGHT else Hand.LEFT)
             else -> Palette.Ink
         }
     }
@@ -497,7 +495,5 @@ private class SheetBrush(private val text: TextMeasurer, private val font: FontF
         fun digits(n: Int) = n.toString().map { '\uE080' + (it - '0') }.joinToString("")
         val SHARPS = intArrayOf(4, 1, 5, 2, -1, 3, 0)
         val FLATS = intArrayOf(0, 3, -1, 2, -2, 1, -3)
-        val SOUNDING_RIGHT = Color(0xFF0B8A62)
-        val SOUNDING_LEFT = Color(0xFFB36A00)
     }
 }

@@ -182,11 +182,12 @@ private fun VideoPreview(song: LoadedSong, plan: VideoPlan, speed: Double, label
     val context = LocalContext.current
     val pictures = LocalPictures.current
     val look = LocalHandLook.current
+    val stage = LocalStageLook.current
     BoxWithConstraints(modifier.aspectRatio(plan.shape.width / plan.shape.height.toFloat()).clip(RoundedCornerShape(12.dp)).background(Palette.Night).testTag("preview")) {
         val width = constraints.maxWidth
         val height = Math.round(width * plan.shape.height / plan.shape.width.toFloat())
-        val made by produceState<VideoPicture?>(null, plan.copy(isSmooth = false, to = 0.0), width, look, labels, picture) {
-            value = withContext(Dispatchers.Default) { VideoPicture(context, plan, song, look, labels, pictures, picture, strength, musicFont, width, height) }
+        val made by produceState<VideoPicture?>(null, plan.copy(isSmooth = false, to = 0.0), width, look, stage, labels, picture) {
+            value = withContext(Dispatchers.Default) { VideoPicture(context, plan, song, look, labels, stage, pictures, picture, strength, musicFont, width, height) }
         }
         var since by remember(plan.from) { mutableDoubleStateOf(0.0) }
         LaunchedEffect(plan.from) {

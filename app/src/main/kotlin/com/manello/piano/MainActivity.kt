@@ -36,6 +36,7 @@ import androidx.core.view.WindowInsetsControllerCompat
 import com.manello.piano.ui.FreePlayScreen
 import com.manello.piano.ui.HomeScreen
 import com.manello.piano.ui.LocalHandLook
+import com.manello.piano.ui.LocalStageLook
 import com.manello.piano.ui.LocalPictures
 import com.manello.piano.ui.LookPanel
 import com.manello.piano.ui.ManelloTheme
@@ -81,7 +82,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provides model.pictures, LocalHandLook provides model.look.hands) {
+private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provides model.pictures, LocalHandLook provides model.look.hands, LocalStageLook provides model.look.stage) {
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let(model::open) }
     val picturePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? -> uri?.let(model::ownPicture) }

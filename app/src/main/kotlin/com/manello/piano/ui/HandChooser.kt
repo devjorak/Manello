@@ -54,9 +54,9 @@ import com.manello.piano.R
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
-/** The chosen hands at play, on a small piano. */
+/** The chosen hands and notes at play, on a small piano. */
 @Composable
-internal fun HandPreview(look: HandLook, modifier: Modifier) {
+internal fun StagePreview(hands: HandLook, stage: StageLook, modifier: Modifier) {
     val scene by produceState<StageScene?>(null) {
         value = withContext(Dispatchers.Default) {
             val song = Demos.all.first { it.id == "ode" }.song()
@@ -71,7 +71,7 @@ internal fun HandPreview(look: HandLook, modifier: Modifier) {
         while (true) withInfiniteAnimationFrameNanos { time = (it - start) / 1e9 % 15.0 }
     }
     Box(modifier.background(Palette.Night)) {
-        if (shown != null) CompositionLocalProvider(LocalHandLook provides look) {
+        if (shown != null) CompositionLocalProvider(LocalHandLook provides hands, LocalStageLook provides stage) {
             Stage(shown, { time }, {}, {}, {}, Modifier.fillMaxSize(), window = { Keyboard.x(45) - 12 to 17 * Keyboard.WHITE_WIDTH }, hasBigKeys = true)
         }
     }
@@ -102,7 +102,7 @@ private fun colourName(style: HandStyle) = when (style) {
 }
 
 @Composable
-private fun Label(text: String) = Text(text, Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium, color = Palette.Ivory)
+internal fun Label(text: String) = Text(text, Modifier.padding(start = 20.dp, top = 12.dp, bottom = 4.dp), style = MaterialTheme.typography.titleMedium, color = Palette.Ivory)
 
 @Composable
 private fun StyleTile(style: HandStyle, chosen: Boolean, onClick: () -> Unit) {

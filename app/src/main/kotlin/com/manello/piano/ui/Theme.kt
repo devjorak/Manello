@@ -10,9 +10,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.em
 import androidx.compose.ui.unit.sp
-import com.manello.core.Hand
 
-/** One colour per hand, used for falling notes, keys, gloves and the score alike. */
+/** The colours of the app itself. Those of the hands are in [NoteColours]. */
 object Palette {
     val Stage = Color(0xFF12141A)
     /** Behind everything, and what pictures fade into. */
@@ -28,12 +27,6 @@ object Palette {
     val Trouble = Color(0xFFFF5A6A)
     val Paper = Color(0xFFFAF6EC)
     val Ink = Color(0xFF1B1D24)
-
-    fun of(hand: Hand?) = when (hand) {
-        Hand.RIGHT -> Right
-        Hand.LEFT -> Left
-        null -> Trouble
-    }
 }
 
 @Composable

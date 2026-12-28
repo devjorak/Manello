@@ -13,6 +13,7 @@ import com.manello.core.NoteLabels
 import com.manello.core.Plan
 import com.manello.core.Reading
 import com.manello.core.SongFormatException
+import com.manello.piano.ui.StageLook
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -34,6 +35,11 @@ class Library(private val context: Context) {
     var hands: HandLook
         get() = HandLook.of(settings.getString("hands", null))
         set(value) = settings.edit().putString("hands", value.code()).apply()
+
+    /** The colours of the notes and what happens when they strike. */
+    var stage: StageLook
+        get() = StageLook.of(settings.getString("stage", null))
+        set(value) = settings.edit().putString("stage", value.code()).apply()
 
     /** Which picture is behind the music, and how clearly it shows, from 0 to 1. */
     var picture: String

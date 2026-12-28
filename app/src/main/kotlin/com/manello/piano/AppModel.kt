@@ -19,6 +19,7 @@ import com.manello.core.Engraver
 import com.manello.core.Follower
 import com.manello.core.Hand
 import com.manello.core.HandLook
+import com.manello.core.keySpans
 import com.manello.core.HandPose
 import com.manello.core.HandSize
 import com.manello.core.Level
@@ -34,6 +35,7 @@ import com.manello.piano.ui.FreePlay
 import com.manello.piano.ui.Held
 import com.manello.piano.ui.LoadedSong
 import com.manello.piano.ui.LookChoices
+import com.manello.piano.ui.StageLook
 import com.manello.piano.ui.Result
 import com.manello.piano.ui.SongRow
 import com.manello.piano.ui.StageScene
@@ -319,7 +321,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         val song = analysis.song
         return LoadedSong(
             title, analysis, Engraver.engrave(song, notes),
-            StageScene(notes, song.duration, analysis.handSize, own) { (song.measures.getOrNull(song.measureAt(it.start) - 1)?.fifths ?: 0) < 0 },
+            StageScene(notes, song.duration, analysis.handSize, own, { (song.measures.getOrNull(song.measureAt(it.start) - 1)?.fifths ?: 0) < 0 }, song.keySpans()),
             about, others, own,
         )
     }
@@ -485,9 +487,10 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         val behind = pictures.behind(picture, song.about + " " + song.title)
         val look = look.hands
         val labels = labels
+        val stage = this.look.stage
         val strength = pictureStrength
         studio.make(plan, song, speed) { w, h ->
-            com.manello.piano.ui.VideoPicture(getApplication(), plan, song, look, labels, pictures, behind, strength, FontFamily(Font("fonts/Bravura.otf", getApplication<Application>().assets)), w, h)
+            com.manello.piano.ui.VideoPicture(getApplication(), plan, song, look, labels, stage, pictures, behind, strength, FontFamily(Font("fonts/Bravura.otf", getApplication<Application>().assets)), w, h)
         }
     }
 
@@ -500,6 +503,14 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         override fun changeHands(value: HandLook) {
             hands = value
             library.hands = value
+        }
+
+        override var stage by mutableStateOf(library.stage)
+            private set
+
+        override fun changeStage(value: StageLook) {
+            stage = value
+            library.stage = value
         }
 
         override val picture get() = this@AppModel.picture

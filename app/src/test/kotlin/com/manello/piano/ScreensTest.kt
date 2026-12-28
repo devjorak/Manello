@@ -31,6 +31,7 @@ import com.manello.core.Engraver
 import com.manello.core.Finish
 import com.manello.core.Hand
 import com.manello.core.HandLook
+import com.manello.core.keySpans
 import com.manello.core.HandSize
 import com.manello.core.HandStyle
 import com.manello.core.KeyPress
@@ -54,6 +55,9 @@ import com.manello.piano.ui.ManelloTheme
 import com.manello.piano.ui.Result
 import com.manello.piano.ui.SongRow
 import com.manello.piano.ui.SongScreen
+import com.manello.piano.ui.Effect
+import com.manello.piano.ui.NoteColours
+import com.manello.piano.ui.StageLook
 import com.manello.piano.ui.StageScene
 import com.manello.piano.ui.Trail
 import com.manello.piano.ui.Transport
@@ -128,7 +132,7 @@ class ScreensTest {
     private fun load(id: String): LoadedSong {
         val song = Demos.all.first { it.id == id }.song()
         val a = Analyzer.analyze(song, HandSize.MEDIUM)
-        return LoadedSong(song.title, a, Engraver.engrave(a.song, a.fingering.notes), StageScene(a.fingering.notes, a.song.duration), about = Demos.all.first { it.id == id }.composer)
+        return LoadedSong(song.title, a, Engraver.engrave(a.song, a.fingering.notes), StageScene(a.fingering.notes, a.song.duration, keys = a.song.keySpans()), about = Demos.all.first { it.id == id }.composer)
     }
 
     private fun save(name: String) {
@@ -293,6 +297,13 @@ class ScreensTest {
         val look = FakeLook()
         var closed = false
         compose.setContent { App { LookPanel(look) { closed = true } } }
+        compose.onNodeWithText("Notes").performClick()
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("falling").fetchSemanticsNodes().isNotEmpty() }
+        save("notes")
+        compose.onNodeWithText("Violet and rose").performClick()
+        compose.onNodeWithText("Petals").performClick()
+        assertEquals(StageLook(NoteColours.ROSE, Effect.PETALS), look.stage)
+        assertEquals(look.stage, StageLook.of(look.stage.code()))
         compose.onNodeWithText("Picture").performClick()
         save("look")
         compose.onNodeWithText("Background picture").performTouchInput { click() }
@@ -332,12 +343,29 @@ class ScreensTest {
         val song = load("carousel")
         for (shape in VideoShape.entries) {
             val plan = VideoPlan(shape, 0.0, 30.0, hasSheet = shape != VideoShape.POST)
-            val film = VideoPicture(ApplicationProvider.getApplicationContext(), plan, song, HandLook(), NoteLabels(), pictures, if (shape == VideoShape.WIDE) "chopin" else "candles", 0.6f, musicFont, shape.width / 2, shape.height / 2)
+            val film = VideoPicture(ApplicationProvider.getApplicationContext(), plan, song, HandLook(), NoteLabels(), StageLook(), pictures, if (shape == VideoShape.WIDE) "chopin" else "candles", 0.6f, musicFont, shape.width / 2, shape.height / 2)
             val picture = Bitmap.createBitmap(film.width, film.height, Bitmap.Config.ARGB_8888)
             film.draw(picture.asImageBitmap(), 9.0, 2.0)
             File("build/screens/video-${shape.name}.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
             assertTrue(film.keyTop in film.height * 4 / 10..film.height * 8 / 10)
             assertEquals(2, film.hands(9.0)!!.hands.size)
+        }
+    }
+
+    /** Bright pixels right above the keys show that something happens there. */
+    @Test fun `every effect lights up where a note strikes`() {
+        val song = load("carousel")
+        val struck = song.scene.notes.first { it.note.start > 9 }.note.start
+        val plan = VideoPlan(VideoShape.WIDE, 0.0, 30.0, hasSheet = false, hasTitle = false)
+        for ((i, effect) in Effect.entries.withIndex()) {
+            val film = VideoPicture(ApplicationProvider.getApplicationContext(), plan, song, HandLook(), NoteLabels(), StageLook(NoteColours.entries[i], effect), pictures, null, 0.6f, musicFont, 1280, 720)
+            val picture = Bitmap.createBitmap(film.width, film.height, Bitmap.Config.ARGB_8888)
+            for ((name, age) in listOf("a" to 0.03, "b" to 0.12, "c" to 0.45)) {
+                film.draw(picture.asImageBitmap(), struck + age, 9.0)
+                File("build/screens/effect-${effect.name}-$name.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+                val row = IntArray(film.width).also { picture.getPixels(it, 0, film.width, 0, film.keyTop - 6, film.width, 1) }
+                assertTrue("$effect is dark", row.any { android.graphics.Color.luminance(it) > 0.6f })
+            }
         }
     }
 
@@ -402,6 +430,8 @@ class ScreensTest {
     }
 
     private class FakeLook : LookChoices {
+        override var stage by mutableStateOf(StageLook())
+        override fun changeStage(value: StageLook) { stage = value }
         override var hands by mutableStateOf(HandLook())
         override fun changeHands(value: HandLook) { hands = value }
         override var picture by mutableStateOf(Pictures.AUTO)
