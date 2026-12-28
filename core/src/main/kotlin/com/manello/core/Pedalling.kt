@@ -21,7 +21,7 @@ object Pedalling {
             ringing.clear()
         }
 
-        for (group in song.notes.filter { !it.isGrace }.groupBy { Math.round(it.start * 100) }.values) {
+        for (group in Ornaments.leaveOut(song).filter { !it.isGrace }.groupBy { Math.round(it.start * 100) }.values) {
             val at = group.minOf { it.start }
             // In a real rest the music is silent.
             if (quiet > 0 && at > quiet + REST) lift(quiet + 0.05)

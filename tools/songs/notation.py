@@ -1,8 +1,8 @@
 """Puts what notation.ily found in a score into the song of the app, as text events that MidiReader understands.
 
 "@notes" has two letters for every note of the track: its voice, and how it is spelled (flats "b" and "B", sharps "#" and "x").
-"@grace" names small notes, with the ticks to the beat they lean on. "@mark" is a slur, a clef and so on:
-kind, length in ticks, voice (0 for the whole staff), and a word.
+"@grace" names small notes, with the ticks to the beat they lean on. "@lengths" has the written ticks of notes that MIDI cuts short. "@mark" is a slur, a clef and so on:
+kind, length in ticks, voice (0 for the whole staff), and a word. A trill with the word "above" starts on the upper note.
 """
 import collections
 
@@ -27,7 +27,7 @@ def events(path):
         yield Event(kind, int(staff), int(voice), float(main) * 4, float(grace) * 4, rest)
 
 
-def describe(path, hands, per_beat):
+def describe(path, hands, per_beat, trill=""):
     """Marks for both hands, and voice, spelling and beat of every note. The hands are lists of (tick, message)."""
     found = list(events(path))
     tick = lambda beat: round(beat * per_beat)
@@ -79,19 +79,39 @@ def describe(path, hands, per_beat):
             taken[n] |= where
             number[h, v] = n
 
+    # MIDI cuts notes short before the same key is struck again, or for small notes. The sheet shows the full length.
+    tied = {(tick(w[0].beat), int(w[0].rest.split()[0])): float(w[0].rest.split()[2]) * 4 for found_ in written.values() for w in found_ if w[0].grace == 0}
+    lengths = {}
+    for h in (0, 1):
+        open_, now_ends = {}, {}
+        for now, m in hands[h]:
+            if m.type == "note_on" and m.velocity:
+                open_.setdefault(m.note, []).append(id(m))
+            elif open_.get(m.note):
+                now_ends[open_[m.note].pop(0)] = now
+        for m, w in zip((m for _, m in hands[h] if m.type == "note_on" and m.velocity), matched[h]):
+            if w and w[0].grace == 0 and id(m) in now_ends:
+                end = w[0].beat + float(w[0].rest.split()[2]) * 4
+                # The rest of a tied note.
+                while tick(end) < now_ends[id(m)] - per_beat / 20 and (tick(end), m.note) in tied:
+                    end += tied[tick(end), m.note]
+                if end > w[0].beat:
+                    lengths[id(m)] = tick(end) - tick(w[0].beat)
+
     out = [[], []]
     spelling = {}
     for h in (0, 1):
         played = [m for _, m in hands[h] if m.type == "note_on" and m.velocity]
         for m, w in zip(played, matched[h]):
             if w:
-                spelling[id(m)] = str(number[h, w[0].voice]) + ALTER[w[1]], tick(w[0].beat) if w[0].grace < 0 else None
+                spelling[id(m)] = str(number[h, w[0].voice]) + ALTER[w[1]], tick(w[0].beat) if w[0].grace < 0 else None, lengths.get(id(m))
 
     marks = set()
 
     def mark(h, kind, start, end=None, voice=0, word=""):
         marks.add((h, tick(start), f"@mark {kind} {tick((end if end is not None else start) - start)} {voice} {word}".strip()))
 
+    tuplets = collections.defaultdict(list)
     open_curves, open_wedges, high, pedal = {}, {}, {}, {}
     clefs = [None, None]
     slurs = set()
@@ -108,11 +128,20 @@ def describe(path, hands, per_beat):
                     slurs.add((h, start, e.beat, v))
                     mark(h, "SLUR", start, e.beat, v)
         elif e.kind == "A" and e.rest in SIGNS and e.grace == 0:
-            mark(h, SIGNS[e.rest], e.beat, voice=v)
+            mark(h, SIGNS[e.rest], e.beat, voice=v, word=trill if e.rest == "trill" else "")
+        elif e.kind == "TUPLET" and e.grace == 0:
+            way, count, normal = e.rest.split()
+            if way == "-1":
+                tuplets[e.voice].append((e.beat, h, v, f"{count}:{normal}"))
+            elif tuplets[e.voice]:
+                start, h, v, ratio = tuplets[e.voice].pop()
+                # A tuplet inside another one is left to the app.
+                if e.beat > start and not tuplets[e.voice] and len(set(ratio.split(":"))) == 2:
+                    mark(h, "TUPLET", start, e.beat, v, ratio)
         elif e.kind == "ROLL":
             mark(h, "ROLL", e.beat, voice=v)
         elif e.kind == "TRILL" and e.rest == "-1":
-            mark(h, "TRILL", e.beat, voice=v)
+            mark(h, "TRILL", e.beat, voice=v, word=trill)
         elif e.kind in ("DYN", "LOUDER", "SOFTER"):
             open_ = open_wedges.pop(e.voice, None)
             if open_ and e.beat > open_[1]:
@@ -171,13 +200,24 @@ def bars(path, end, per_beat):
 
 def names(hand, spelling):
     """The events that describe the notes of a hand, in the order in which they are struck."""
-    text, small = "", []
+    text, small, long = "", [], []
+    ends, open_ = {}, collections.defaultdict(list)
+    for now, m in hand:
+        if m.type == "note_on" and m.velocity:
+            open_[m.note].append((now, id(m)))
+        elif m.type in ("note_on", "note_off") and open_[m.note]:
+            start, key = open_[m.note].pop(0)
+            ends[key] = now - start
     for i, (now, m) in enumerate(e for e in hand if e[1].type == "note_on" and e[1].velocity):
-        letters, beat = spelling.get(id(m), ("0?", None))
+        letters, beat, length = spelling.get(id(m), ("0?", None, None))
         text += letters
         if beat is not None and beat != now:
             small.append(f"{i}:{beat - now}")
+        elif length and length != ends.get(id(m)):
+            long.append(f"{i}:{length}")
     out = [(0, mido.MetaMessage("text", text="@notes " + text))]
     if small:
         out.append((0, mido.MetaMessage("text", text="@grace " + " ".join(small))))
+    if long:
+        out.append((0, mido.MetaMessage("text", text="@lengths " + " ".join(long))))
     return out

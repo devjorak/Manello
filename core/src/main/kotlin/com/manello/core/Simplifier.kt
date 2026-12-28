@@ -12,6 +12,10 @@ object Simplifier {
 
     fun simplify(song: Song, level: Level): Song {
         if (level == Level.ORIGINAL || song.notes.isEmpty()) return song
+        return lighter(song.withNotes(Ornaments.leaveOut(song)), level)
+    }
+
+    private fun lighter(song: Song, level: Level): Song {
         val hands = split(song.notes)
         val right = song.notes.filterIndexed { i, _ -> hands[i] == Hand.RIGHT }
         val left = song.notes.filterIndexed { i, _ -> hands[i] == Hand.LEFT }

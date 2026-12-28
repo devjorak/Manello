@@ -5,6 +5,9 @@ import kotlin.math.pow
 
 /** Lays a song out as sheet music for two hands, with the right hand on the upper staff. */
 object Engraver {
+    /** Columns of notes that still look well on one line. */
+    private const val LONG_BAR = 44
+
     /** Room on the left for the clefs and key signature. */
     const val HEADER = 9.6
     private const val TINY = 1e-6
@@ -69,14 +72,14 @@ object Engraver {
     }
 
     /** The white key that gives [pitch] once [alter] is applied, or null if there is none. */
-    private fun spellAs(pitch: Int, alter: Int): Pair<Int, Int>? {
+    internal fun spellAs(pitch: Int, alter: Int): Pair<Int, Int>? {
         val plain = pitch - alter
         if (alter !in -2..2 || Keyboard.isBlack(plain)) return null
         return Keyboard.whiteIndex(plain) - 7 to alter
     }
 
     /** What the key signature already does to this line or space. */
-    private fun keyAlter(white: Int, fifths: Int): Int {
+    internal fun keyAlter(white: Int, fifths: Int): Int {
         val order = intArrayOf(3, 0, 4, 1, 5, 2, 6).indexOf(Math.floorMod(white, 7))
         return when {
             fifths > 0 && order < fifths -> 1
@@ -108,18 +111,50 @@ object Engraver {
     /** Keys that go down and up together. */
     private class Block(val from: Double, var to: Double, val pieces: List<Piece>)
 
-    private class Voice(val line: Int, val blocks: List<Block>, var tuplets: List<Tuplet> = emptyList())
+    private class Voice(val line: Int, val blocks: List<Block>, /** Its number on its staff, or 0. */ val number: Int = 0, var tuplets: List<Tuplet> = emptyList())
 
     private class Octave(val from: Double, val to: Double, val shift: Int)
 
     private class Layout(private val song: Song, private val notes: List<PlayedNote>, /** What every bar has to fill. */ private val widths: DoubleArray? = null) {
-        private val measures = song.measures
+        private val measures = song.measures.flatMap { parts(it) }
+        private val numbers = measures.runningFold(0) { n, m -> if (m.before == 0.0) n + 1 else n }.drop(1)
         private val rhythms = measures.map { Rhythm(it) }
         private val starts = DoubleArray(notes.size)
         private val ends = DoubleArray(notes.size)
         private val staves = IntArray(notes.size) { staffOf(notes[it]) }
         private val clefs = List(2) { ArrayList<Pair<Double, Clef>>() }
         private val octaves = List(2) { ArrayList<Octave>() }
+
+        /** The tuplets that the score prints, for each staff. Without them they have to be guessed. */
+        private val printed = List(2) { staff ->
+            song.marks.filter { it.sort == Sort.TUPLET && it.staff == staff && it.end > it.beat }.sortedBy { it.beat }.mapNotNull { m ->
+                val (count, normal) = m.text.split(':').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 && it[0] > 0 && it[1] > 0 } ?: return@mapNotNull null
+                m.voice to Tuplet(m.beat, m.end - m.beat, count, normal)
+            }
+        }
+        private val hasTuplets = printed.any { it.isNotEmpty() }
+
+        private fun printedTuplets(staff: Int, voice: Int, from: Double, to: Double) =
+            printed[staff].filter { (v, t) -> (v == voice || v == 0 || voice == 0) && t.beat >= from - 0.01 && t.end <= to + 0.01 }.map { it.second }.distinctBy { it.beat }
+
+        /** The printed tuplets of a voice, and guesses for what is left over. */
+        private fun tupletsOf(v: Voice, staff: Int, m: Int): List<Tuplet> {
+            val spans = v.blocks.map { it.from to it.to }
+            if (!hasTuplets) return rhythms[m].tuplets(spans)
+            val known = printedTuplets(staff, v.number, measures[m].beat, measures[m].let { it.beat + it.beats }).toMutableList()
+            fun isFree(from: Double, to: Double) = known.none { from < it.end - TINY && to > it.beat + TINY }
+            // An arpeggio can pass from hand to hand inside one tuplet.
+            val shared = printed[1 - staff].map { it.second }.filter { t ->
+                t.beat >= measures[m].beat - TINY && t.end <= measures[m].let { it.beat + it.beats } + TINY && isFree(t.beat, t.end) &&
+                    spans.flatMap { listOf(it.first, it.second) }.filter { it > t.beat + TINY && it < t.end - TINY }.let { edges ->
+                        fun isOn(edge: Double, grid: Double) = abs(edge * grid - Math.round(edge * grid)) < 0.02
+                        edges.any { !isOn(it - t.beat, 16.0) } && edges.all { isOn(it - t.beat, 2 * t.count / t.beats) }
+                    }
+            }.distinctBy { it.beat }
+            known += shared.filterIndexed { i, t -> shared.take(i).none { it.end > t.beat + TINY } }
+            val rest = spans.filter { isFree(it.first, it.second) }
+            return (known + if (rest.isEmpty()) emptyList() else rhythms[m].tuplets(rest).filter { isFree(it.beat, it.end) }).sortedBy { it.beat }
+        }
 
         /** Where every note is written, in order. */
         private val written = Array(notes.size) { ArrayList<Pair<Chord, Head>>(1) }
@@ -147,6 +182,26 @@ object Engraver {
             return Score(bars, anchors, positions, curves, spans, clefs, song, notes, ::shiftAt)
         }
 
+        /** Cuts a cadenza that is too long for a line, where neither hand has a note or a tuplet that goes on. */
+        private fun parts(bar: Measure): List<Measure> {
+            val end = bar.beat + bar.beats
+            val inside by lazy { notes.map { it.note }.filter { it.isPrinted && !it.isGrace && it.beat >= bar.beat - TINY && it.beat < end - TINY } }
+            if (bar.beats < 2 || bar.beats < 5 && inside.size <= LONG_BAR) return listOf(bar)
+            val onsets = inside.map { it.beat }.distinct().sorted()
+            if (onsets.size <= LONG_BAR) return listOf(bar)
+            val tuplets = song.marks.filter { it.sort == Sort.TUPLET && it.end > bar.beat && it.beat < end }
+            val places = generateSequence(bar.beat + 0.5) { it + 0.5 }.takeWhile { it < end - 0.4 }.filter { at ->
+                inside.none { it.beat < at - 0.01 && it.beat + it.beats > at + 0.01 } && tuplets.none { it.beat < at - 0.01 && it.end > at + 0.01 }
+            }.toList()
+            val cuts = arrayListOf(bar.beat)
+            fun count(from: Double, to: Double) = onsets.count { it >= from - 0.01 && it < to - 0.01 }
+            while (count(cuts.last(), end) > LONG_BAR) {
+                val next = places.filter { it > cuts.last() + 0.01 && count(cuts.last(), it) >= 8 && count(it, end) >= 8 }
+                cuts += next.lastOrNull { count(cuts.last(), it) <= LONG_BAR * 3 / 4 } ?: next.firstOrNull() ?: break
+            }
+            return (cuts + end).zipWithNext { a, b -> bar.copy(beat = a, beats = b - a, goesOn = b < end, before = a - bar.beat) }
+        }
+
         private fun staffOf(n: PlayedNote) = when ((if (song.isLoose) null else n.note.writtenFor) ?: n.hand ?: n.note.writtenFor) {
             Hand.RIGHT -> 0
             Hand.LEFT -> 1
@@ -160,8 +215,9 @@ object Engraver {
         /** Puts the ends of notes on places that note values can reach. */
         private fun snap() {
             if (measures.isEmpty()) return
+            if (hasTuplets) return snapToPrint()
             // Every beat gets the simplest division that its notes agree with.
-            val cells = notes.groupBy { Math.floor(it.note.beat + 0.02) }.mapValues { (beat, list) ->
+            val cells = notes.filter { it.note.isPrinted }.groupBy { Math.floor(it.note.beat + 0.02) }.mapValues { (beat, list) ->
                 val places = list.map { it.note.beat - beat }
                 val apart = list.sortedBy { it.note.start }.zipWithNext().count { (a, b) -> b.note.beat - a.note.beat > 0.045 }
                 (if (song.isLoose) LOOSE_GRIDS else EXACT_GRIDS).minByOrNull { (grid, price) ->
@@ -172,6 +228,7 @@ object Engraver {
             }
             fun near(beat: Double, grid: Int) = Math.round(beat * grid).toDouble() / grid
             for ((i, n) in notes.withIndex()) {
+                if (!n.note.isPrinted) continue
                 val grid = cells.getValue(Math.floor(n.note.beat + 0.02))
                 starts[i] = near(n.note.beat, grid)
                 val end = n.note.beat + n.note.beats
@@ -189,11 +246,33 @@ object Engraver {
             }
         }
 
+        /** Files round places to whole ticks. The tuplets of the score say which places are meant. */
+        private fun snapToPrint() {
+            for ((i, n) in notes.withIndex()) {
+                if (!n.note.isPrinted) continue
+                val measure = measures[barAt(n.note.beat + 0.01)]
+                val mine = printedTuplets(staves[i], n.note.voice, measure.beat, measures.last().let { it.beat + it.beats })
+                fun near(beat: Double, isEnd: Boolean): Double {
+                    val t = mine.firstOrNull { if (isEnd) beat > it.beat + 0.01 && beat < it.end - 0.01 else beat > it.beat - 0.01 && beat < it.end - 0.01 }
+                    if (t == null) return measures[barAt(beat + 0.01)].beat.let { bar ->
+                        val plain = bar + Math.round((beat - bar) * 64) / 64.0
+                        val thirds = bar + Math.round((beat - bar) * 48) / 48.0
+                        if (abs(plain - beat) < 0.003) plain else if (abs(thirds - beat) < 0.003) thirds else beat
+                    }
+                    val stretch = t.count.toDouble() / t.normal
+                    return t.beat + Math.round((beat - t.beat) * stretch * 64) / 64.0 / stretch
+                }
+                starts[i] = near(n.note.beat, false)
+                ends[i] = if (n.note.isGrace) starts[i] else maxOf(starts[i] + 1.0 / 128, near(n.note.beat + n.note.beats, true))
+            }
+        }
+
         /** Cuts the notes at the bar lines. */
         private fun split(): List<List<Piece>> {
             val out = List(measures.size) { ArrayList<Piece>() }
             if (measures.isEmpty()) return out
             for (i in notes.indices) {
+                if (!notes[i].note.isPrinted) continue
                 if (notes[i].note.isGrace) {
                     out[barAt(starts[i])] += Piece(i, starts[i], starts[i], false, false)
                     continue
@@ -300,7 +379,7 @@ object Engraver {
                 val mine = pieces.filter { staves[it.index] == staff }
                 val voices = voices(mine.filter { it.to > it.from }, end)
                 for (v in voices) {
-                    v.tuplets = rhythms[m].tuplets(v.blocks.map { it.from to it.to })
+                    v.tuplets = tupletsOf(v, staff, m)
                     for (b in v.blocks) chords[staff] += write(b, v, m)
                 }
                 chords[staff] += graces(mine.filter { it.to == it.from }, measure)
@@ -367,10 +446,11 @@ object Engraver {
 
             for (list in chords) for (c in list) c.x += place[column(c.beat)]
             val rests = (0..1).map { staff ->
-                if (gaps[staff].isEmpty() && pieces.none { staves[it.index] == staff && it.to > it.from }) listOf(Rest((place[0] + at) / 2 - 0.55, 1, 0, -1.0))
+                if (measure.before > 0 && pieces.none { staves[it.index] == staff && it.to > it.from }) emptyList()
+                else if (gaps[staff].isEmpty() && pieces.none { staves[it.index] == staff && it.to > it.from }) listOf(Rest((place[0] + at) / 2 - 0.55, 1, 0, -1.0))
                 else gaps[staff].map { r -> Rest(place[column(r.beat)], r.value, r.dots, if (r.value == 1) -1.0 else 0.0) }
             }
-            val bar = Bar(m + 1, measure, x, at - x, showMeter, showKey, chords, rests)
+            val bar = Bar(numbers[m], measure, x, at - x, showMeter, showKey, chords, rests)
             if (showKey && measure.fifths == 0) bar.oldFifths = previous!!.fifths
             for (staff in 0..1) {
                 for ((beat, clef) in changes[staff]) column(beat).let { bar.clefs[staff] += place[it] - left[it] to clef }
@@ -385,8 +465,8 @@ object Engraver {
             if (pieces.isEmpty()) return emptyList()
             fun height(list: List<Piece>) = list.map { notes[it.index].note.pitch }.average()
             if (pieces.all { notes[it.index].note.voice > 0 }) {
-                val own = pieces.groupBy { notes[it.index].note.voice }.toSortedMap().values.sortedByDescending { height(it) }
-                return own.mapIndexed { i, list ->
+                val own = pieces.groupBy { notes[it.index].note.voice }.toSortedMap().entries.sortedByDescending { height(it.value) }
+                return own.mapIndexed { i, (number, list) ->
                     // A note that sounds on while its own line moves is tied into the next chords.
                     val onsets = list.map { it.from }.distinct().sorted()
                     val parts = list.flatMap { p ->
@@ -395,7 +475,7 @@ object Engraver {
                     }
                     val blocks = parts.groupBy { it.from }.toSortedMap().map { (from, chord) -> Block(from, chord.maxOf { it.to }, chord) }
                     for ((a, b) in blocks.zipWithNext()) a.to = minOf(a.to, b.from)
-                    Voice(if (own.size == 1) 0 else if (i * 2 < own.size) 1 else 2, blocks)
+                    Voice(if (own.size == 1) 0 else if (i * 2 < own.size) 1 else 2, blocks, number)
                 }
             }
             val blocks = pieces.groupBy { it.from to Math.round(it.to * 192) }.values.map { Block(it[0].from, it[0].to, it) }
@@ -490,10 +570,10 @@ object Engraver {
         private fun rests(voices: List<Voice>, m: Int): List<Written> {
             val measure = measures[m]
             val out = ArrayList<Written>()
-            val main = voices.maxByOrNull { it.tuplets.size }
+            val tuplets = voices.flatMap { it.tuplets }.distinctBy { it.beat }
             var covered = measure.beat
             fun fill(until: Double) {
-                if (until - covered > 0.02) out += rhythms[m].cut(covered, until, main?.tuplets.orEmpty(), isRest = true)
+                if (until - covered > 0.02) out += rhythms[m].cut(covered, until, tuplets, isRest = true)
             }
             for (b in voices.flatMap { it.blocks }.sortedBy { it.from }) {
                 fill(b.from)
@@ -970,6 +1050,15 @@ object Engraver {
             }
         }
 
+        /** Voices that grow louder or softer together share one hairpin, the longest. */
+        private val hairpins: List<Mark> by lazy {
+            val kept = ArrayList<Mark>()
+            for (m in song.marks.filter { (it.sort == Sort.LOUDER || it.sort == Sort.SOFTER) && it.end > it.beat }.sortedWith(compareBy({ it.beat - it.end }, { it.staff }))) {
+                if (kept.none { it.sort == m.sort && minOf(it.end, m.end) - maxOf(it.beat, m.beat) > 0.7 * (m.end - m.beat) }) kept += m
+            }
+            kept
+        }
+
         /** Loudness is written between the staves, or under the lower one. */
         private fun loudness(staff: Int, room: Room, marks: List<Mark>) {
             val taken = ArrayList<ClosedFloatingPointRange<Double>>()
@@ -983,7 +1072,7 @@ object Engraver {
                 room.add(x - half, x + half, y - 1.7, y + 0.6)
                 taken += x - half..x + half
             }
-            for (m in marks) if ((m.sort == Sort.LOUDER || m.sort == Sort.SOFTER) && m.end > m.beat) {
+            for (m in hairpins) if (m.staff == staff) {
                 var x1 = xOf(m.beat)
                 var x2 = xOf(m.end) - 0.4
                 for (t in taken) {

@@ -6,6 +6,7 @@ import java.util.zip.ZipInputStream
 import javax.xml.parsers.DocumentBuilderFactory
 import org.w3c.dom.Element
 import org.xml.sax.InputSource
+import kotlin.math.abs
 
 /**
  * Reads sheet music saved as MusicXML, plain (.musicxml, .xml) or compressed (.mxl).
@@ -27,7 +28,7 @@ object MusicXmlReader {
         return String(b, if (utf16) Charsets.UTF_16 else Charsets.UTF_8)
     }
 
-    fun read(bytes: ByteArray, fallbackTitle: String): Song {
+    fun read(bytes: ByteArray, fallbackTitle: String, pace: Pace? = null): Song {
         val xml = if (isZip(bytes)) unzip(bytes) else bytes
         val root = try {
             val factory = DocumentBuilderFactory.newInstance()
@@ -46,7 +47,8 @@ object MusicXmlReader {
             "score-timewise" -> throw SongFormatException("This file uses the rare \"timewise\" layout. Export it again as normal MusicXML.")
             else -> throw SongFormatException("This is not a sheet music file.")
         }
-        return Reader(root, fallbackTitle).song()
+        val song = Reader(root, fallbackTitle).song()
+        return Ornaments.play(pace?.apply(song) ?: song)
     }
 
     private fun unzip(bytes: ByteArray): ByteArray {
@@ -105,10 +107,16 @@ object MusicXmlReader {
     private class Printed(
         val pitch: Int, val at: Double, val beats: Double, val velocity: Int, val source: Int,
         val staff: Int, val tieStart: Boolean, val tieStop: Boolean, val rollIndex: Int, val graceIndex: Int, val alter: Int, val voice: Int,
-    )
+        /** Quarter notes from one stroke of a tremolo to the next, or 0. It can be shared with the chord after it. */
+        val stroke: Double = 0.0, val isShared: Boolean = false,
+    ) {
+        fun stroke(at: Double, beats: Double) = Printed(pitch, at, beats, velocity, source, staff, false, false, 0, 0, alter, voice)
+    }
 
     /** A printed mark, before repeats are written out. It can end in a later bar. */
-    private class PrintedMark(val sort: Sort, val source: Int, val staff: Int, val at: Double, val voice: Int, val text: String, var endBar: Int, var endAt: Double)
+    private class PrintedMark(val sort: Sort, val source: Int, val staff: Int, val at: Double, val voice: Int, val text: String, var endBar: Int, var endAt: Double) {
+        var isBracketed = false
+    }
 
     private class Bar {
         var beats = 0.0
@@ -157,6 +165,17 @@ object MusicXmlReader {
             for ((i, measure) in part.all("measure").withIndex()) {
                 val bar = bars.getOrNull(i) ?: Bar().also { bars += it }
                 var at = 0.0
+                // Where the file's own whole numbers say we are, and the places they really mean.
+                var counted = 0.0
+                val places = arrayListOf(0.0 to 0.0)
+                fun jump(length: Double) {
+                    counted += length
+                    val known = places.minByOrNull { abs(it.first - counted) }!!
+                    if (abs(known.first - counted) < DRIFT) {
+                        counted = known.first
+                        at = known.second
+                    } else at = maxOf(0.0, at + length).let { if (length < 0) counted.coerceAtLeast(0.0) else it }
+                }
                 var longest = 0.0
                 var chordAt = 0.0
                 var chordSize = 0
@@ -176,37 +195,75 @@ object MusicXmlReader {
                     m.endAt = where
                 }
 
+                val spans = ArrayList<Triple<Double, Int, Element>>()
+
+                fun words(text: String, staff: Int, where: Double) {
+                    // Some programs write music signs and dashed lines as letters.
+                    val clean = text.replace(Regex("[\\uE000-\\uF8FF]"), "").replace(Regex("\\s+"), " ").replace(Regex("( -)+ ?$"), "").trim()
+                    if (clean.length <= 60 && (clean == "a" || clean.count { it.isLetter() } > 1)) mark(Sort.WORDS, staff, where, text = clean)
+                }
+
+                fun span(at: Double, staff: Int, kind: Element) {
+                    val type = kind.getAttribute("type")
+                    val number = kind.getAttribute("number")
+                    val name = kind.tagName + number
+                    // Both staves can have a sign with the same number.
+                    fun end() = finish(if ("$name/$staff" in open) "$name/$staff" else "$name/${3 - staff}", at)
+                    when (kind.tagName) {
+                        "wedge" -> when (type) {
+                            "crescendo" -> begin("$name/$staff", Sort.LOUDER, staff, at)
+                            "diminuendo" -> begin("$name/$staff", Sort.SOFTER, staff, at)
+                            "stop" -> end()
+                        }
+                        "octave-shift" -> {
+                            val isWide = kind.getAttribute("size") == "15"
+                            when (type) {
+                                "down" -> begin("$name/$staff", Sort.OCTAVE, staff, at, text = if (isWide) "15ma" else "8va")
+                                "up" -> begin("$name/$staff", Sort.OCTAVE, staff, at, text = if (isWide) "15mb" else "8vb")
+                                "stop" -> end()
+                            }
+                        }
+                        "pedal" -> {
+                            if (type == "stop" || type == "change") finish("pedal", at)
+                            if (type == "start" || type == "change") begin("pedal", Sort.PEDAL, 2, at)
+                        }
+                    }
+                }
+
                 fun direction(e: Element) {
                     val staff = e.text("staff")?.toIntOrNull() ?: 1
                     val at = maxOf(0.0, at + (e.text("offset")?.toDoubleOrNull() ?: 0.0) / divisions)
                     for (kind in e.all("direction-type").flatMap { it.children() }) {
-                        val type = kind.getAttribute("type")
-                        val number = kind.getAttribute("number")
                         when (kind.tagName) {
-                            "dynamics" -> for (d in kind.children()) {
+                            "dynamics" -> for (d in kind.children()) if (d.tagName == "other-dynamics") words(d.textContent, staff, at) else {
                                 mark(Sort.LOUDNESS, staff, at, text = d.tagName)
                                 if (e.one("sound")?.hasAttribute("dynamics") != true) LOUDNESS[d.tagName]?.let { velocity = it }
                             }
-                            "wedge" -> when (type) {
-                                "crescendo" -> begin("wedge$number", Sort.LOUDER, staff, at)
-                                "diminuendo" -> begin("wedge$number", Sort.SOFTER, staff, at)
-                                "stop" -> finish("wedge$number", at)
-                            }
-                            "octave-shift" -> {
-                                val isWide = kind.getAttribute("size") == "15"
-                                when (type) {
-                                    "down" -> begin("octave$number", Sort.OCTAVE, staff, at, text = if (isWide) "15ma" else "8va")
-                                    "up" -> begin("octave$number", Sort.OCTAVE, staff, at, text = if (isWide) "15mb" else "8vb")
-                                    "stop" -> finish("octave$number", at)
-                                }
-                            }
-                            "pedal" -> {
-                                if (type == "stop" || type == "change") finish("pedal", at)
-                                if (type == "start" || type == "change") begin("pedal", Sort.PEDAL, 2, at)
-                            }
-                            "words" -> kind.textContent.trim().replace(Regex("\\s+"), " ").let { if (it.length in 2..60) mark(Sort.WORDS, staff, at, text = it) }
+                            // Files list the lines of a bar one after the other, so that an end can stand before the beginning.
+                            "wedge", "octave-shift", "pedal" -> spans += Triple(at, staff, kind)
+                            "words" -> words(kind.textContent, staff, at)
                         }
                     }
+                }
+
+                /** Tuplets as the file brackets them, or as many notes as fill one where it doesn't. */
+                fun tuplet(note: Element, where: Double, beats: Double, staff: Int, voice: Int) {
+                    val key = "tuplet$voice"
+                    val ratio = note.one("time-modification")
+                    val actual = ratio?.text("actual-notes")?.toIntOrNull()
+                    val normal = ratio?.text("normal-notes")?.toIntOrNull()
+                    // Two chords in a tremolo share their time as well, but that is not a tuplet.
+                    if (actual == null || normal == null || actual < 2 || normal < 1 || note.tremolo() != null) return
+                    val signs = note.all("notations").flatMap { it.all("tuplet") }.filter { it.getAttribute("number").ifEmpty { "1" } == "1" }.map { it.getAttribute("type") }
+                    val known = open[key]
+                    if (known == null || known.source != source || known.endBar != i || "start" in signs && known.at < where) begin(key, Sort.TUPLET, staff, where, voice, "$actual:$normal")
+                    val now = open.getValue(key)
+                    now.endAt = where + beats
+                    val unit = beats * actual / normal
+                    val full = unit * normal
+                    val isFull = signs.isEmpty() && !now.isBracketed && abs((now.endAt - now.at) / full - Math.round((now.endAt - now.at) / full)) < 0.01
+                    if ("start" in signs) now.isBracketed = true
+                    if ("stop" in signs || isFull) open.remove(key)
                 }
 
                 fun notations(note: Element, where: Double, staff: Int, voice: Int) {
@@ -243,9 +300,9 @@ object MusicXmlReader {
                         }
                         if ((e.text("staves")?.toIntOrNull() ?: 1) >= 2) twoStaves += source
                     }
-                    "backup" -> at = maxOf(0.0, at - (e.text("duration")?.toDoubleOrNull() ?: 0.0) / divisions)
+                    "backup" -> jump(-(e.text("duration")?.toDoubleOrNull() ?: 0.0) / divisions)
                     "forward" -> {
-                        at += (e.text("duration")?.toDoubleOrNull() ?: 0.0) / divisions
+                        jump((e.text("duration")?.toDoubleOrNull() ?: 0.0) / divisions)
                         longest = maxOf(longest, at)
                     }
                     "direction", "sound" -> {
@@ -272,7 +329,8 @@ object MusicXmlReader {
                     "note" -> {
                         val inChord = e.one("chord") != null
                         val grace = e.one("grace") != null
-                        val beats = (e.text("duration")?.toDoubleOrNull() ?: 0.0) / divisions
+                        val told = (e.text("duration")?.toDoubleOrNull() ?: 0.0) / divisions
+                        val beats = if (grace) told else exact(e, told)
                         if (inChord) chordSize++ else {
                             chordAt = at
                             chordSize = 0
@@ -289,16 +347,24 @@ object MusicXmlReader {
                                 pitch, chordAt, beats, velocity, source, staff,
                                 "start" in ties, "stop" in ties, if (rolled) chordSize else 0, if (grace) graces else 0,
                                 Math.round(e.one("pitch")?.text("alter")?.toDoubleOrNull() ?: 0.0).toInt(), voice,
+                                if (grace) 0.0 else stroke(e), e.tremolo()?.getAttribute("type") in setOf("start", "stop"),
                             )
                             count++
                         }
                         if (!grace) {
+                            if (!inChord) tuplet(e, at, beats, e.text("staff")?.toIntOrNull() ?: 1, (e.text("voice")?.toIntOrNull() ?: 1).coerceAtLeast(1))
                             graces = 0
-                            if (!inChord) at += beats
+                            if (!inChord) {
+                                at += beats
+                                counted += told
+                                places += counted to at
+                            }
                             longest = maxOf(longest, at)
                         }
                     }
                 }
+                for ((where, staff, kind) in spans.sortedWith(compareBy({ it.first }, { it.third.getAttribute("type") != "stop" }))) span(where, staff, kind)
+                playTremolos(bar, source)
                 val full = numerator * 4.0 / denominator
                 if (source == 0) {
                     bar.numerator = numerator
@@ -310,6 +376,46 @@ object MusicXmlReader {
                 bar.beats = maxOf(bar.beats, beats)
             }
             return count
+        }
+
+        /** Programs round the lengths of tuplets to whole numbers. The kind of note tells the true length. */
+        private fun exact(note: Element, told: Double): Double {
+            val plain = VALUES[note.text("type")] ?: return told
+            val ratio = note.one("time-modification")
+            val dots = note.all("dot").size
+            val length = plain * (2 - Math.pow(0.5, dots.toDouble())) * (ratio?.text("normal-notes")?.toDoubleOrNull() ?: 1.0) / (ratio?.text("actual-notes")?.toDoubleOrNull() ?: 1.0)
+            return if (abs(length - told) < minOf(0.02, told * 0.1)) length else told
+        }
+
+        private fun Element.tremolo() = all("notations").flatMap { it.all("ornaments") }.firstNotNullOfOrNull { it.one("tremolo") }
+
+        private fun stroke(note: Element): Double {
+            val bars = note.tremolo()?.textContent?.trim()?.toIntOrNull()?.takeIf { it in 1..5 } ?: return 0.0
+            val flags = when (note.text("type")) {
+                "eighth" -> 1
+                "16th" -> 2
+                "32nd" -> 3
+                else -> 0
+            }
+            return Math.pow(0.5, (bars + flags).coerceAtMost(5).toDouble())
+        }
+
+        /** Writes the strokes of a tremolo out: one chord again and again, or two in turn. */
+        private fun playTremolos(bar: Bar, source: Int) {
+            val marked = bar.notes.filter { it.source == source && it.stroke > 0 }
+            if (marked.isEmpty()) return
+            bar.notes -= marked.toSet()
+            for (line in marked.groupBy { it.staff to it.voice }.values) {
+                val chords = line.groupBy { it.at }.toSortedMap().values.toList()
+                var i = 0
+                while (i < chords.size) {
+                    val one = chords[i++]
+                    val two = if (one[0].isShared && i < chords.size) chords[i++] else null
+                    val stroke = one[0].stroke
+                    val count = Math.round((one[0].beats + (two?.get(0)?.beats ?: 0.0)) / stroke).toInt().coerceIn(1, 256)
+                    for (k in 0 until count) for (n in if (two != null && k % 2 == 1) two else one) bar.notes += n.stroke(one[0].at + k * stroke, stroke)
+                }
+            }
         }
 
         private fun quarterBpm(m: Element): Double? {
@@ -404,7 +510,7 @@ object MusicXmlReader {
                 val hand = if (p.source in twoStaves) (if (p.staff == 1) Hand.RIGHT else Hand.LEFT) else null
                 val written = tempo.toSeconds(start)
                 var to = tempo.toSeconds(start + p.beats)
-                var from = written + p.rollIndex * minOf(ROLL_STEP, (to - written) / 8)
+                var from = written + p.rollIndex * minOf(ROLL_STEP, (to - written) / 8, if (p.rollIndex > 0) tempo.toSeconds(start + room(bars[i], p)) - written else ROLL_STEP)
                 if (p.graceIndex > 0) {
                     val inGroup = bars[i].notes.filter { it.graceIndex > 0 && it.at == p.at && it.source == p.source && it.staff == p.staff }
                         .maxOf { it.graceIndex }
@@ -421,6 +527,13 @@ object MusicXmlReader {
             return Song(title, notes.sortedWith(noteOrder), tracks, measures, tempo, marks = marks(order, measures))
         }
 
+        /** The part of the time to the next chord that one note of a rolled chord may take. */
+        private fun room(bar: Bar, p: Printed): Double {
+            val next = bar.notes.filter { it.source == p.source && it.graceIndex == 0 && it.at > p.at + 1e-6 }.minOfOrNull { it.at } ?: bar.beats
+            val size = bar.notes.count { it.source == p.source && it.staff == p.staff && it.at == p.at && it.rollIndex > 0 } + 1
+            return (next - p.at) / 2 / size
+        }
+
         /** Writes the marks out along with the bars that they stand in. */
         private fun marks(order: List<Int>, measures: List<Measure>): List<Mark> {
             val out = ArrayList<Mark>()
@@ -431,6 +544,8 @@ object MusicXmlReader {
                 val last = k + m.endBar - i
                 val to = if (order.getOrNull(last) == m.endBar && last >= k) measures[last].beat + m.endAt else measures[k].beat + measures[k].beats
                 out += Mark(m.sort, staff, from, maxOf(from, to), m.voice, m.text, m.source)
+                // Notes of a tuplet can stand on both staves.
+                if (m.sort == Sort.TUPLET && m.source in twoStaves) out += Mark(m.sort, 1 - staff, from, maxOf(from, to), m.voice, m.text, m.source)
             }
             return out.distinct()
         }
@@ -444,12 +559,24 @@ object MusicXmlReader {
         "mordent" to listOf(Sort.MORDENT), "inverted-mordent" to listOf(Sort.PRALL),
     )
 
+    /** Quarter notes that rounded lengths can be off by at the end of a bar. */
+    private const val DRIFT = 0.04
+    private val VALUES = mapOf("breve" to 8.0, "whole" to 4.0, "half" to 2.0, "quarter" to 1.0, "eighth" to 0.5, "16th" to 0.25, "32nd" to 0.125, "64th" to 0.0625, "128th" to 0.03125)
     private const val ROLL_STEP = 0.045
     private const val GRACE_STEP = 0.075
 }
 
 /** Opens any file the app understands. */
 object SongReader {
+    /** Reads a song that comes with the app. Its notes are exactly what is printed, also in the MIDI files. */
+    fun readOwn(bytes: ByteArray, title: String, pace: String? = null): Song {
+        val freedom = pace?.let(Pace::read)
+        return if (MidiReader.looksLikeMidi(bytes)) MidiReader.read(bytes, title, freedom) else MusicXmlReader.read(bytes, title, freedom).withTitle(title)
+    }
+
+    /** What pace.tsv says about each song that comes with the app. */
+    fun paces(text: String): Map<String, String> = text.lines().filter { '\t' in it }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
+
     fun read(bytes: ByteArray, fileName: String): Song {
         val title = fileName.substringAfterLast('/').substringBeforeLast('.').replace('_', ' ').trim().ifEmpty { "Untitled" }
         return when {

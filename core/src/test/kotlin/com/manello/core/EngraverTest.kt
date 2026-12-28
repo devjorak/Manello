@@ -9,13 +9,13 @@ import org.junit.Test
 
 /** Reads the finished score back the way a pianist does, and compares it with the music. */
 class EngraverTest {
-    private val songs = File("../app/src/main/assets/songs").listFiles().orEmpty().filter { it.extension == "mid" }.sorted()
+    private val songs = File("../app/src/main/assets/songs").listFiles().orEmpty().filter { it.extension == "mid" || it.extension == "mxl" }.sorted()
 
     private fun played(song: Song) = song.notes.map { PlayedNote(it, it.writtenFor ?: if (it.pitch >= 60) Hand.RIGHT else Hand.LEFT, 1, it.end) }
 
     private fun engrave(song: Song) = Engraver.engrave(song, played(song))
 
-    private val scores by lazy { songs.parallelStream().map { f -> MidiReader.read(f.readBytes(), f.nameWithoutExtension).let { it to engrave(it) } }.toList() }
+    private val scores by lazy { songs.parallelStream().map { f -> SongReader.readOwn(f.readBytes(), f.nameWithoutExtension).let { it to engrave(it) } }.toList() }
 
     private fun everyHead(score: Score, see: (Bar, Int, Chord, Head) -> Unit) {
         for (bar in score.bars) for (staff in 0..1) for (c in bar.chords[staff]) for (h in c.heads) see(bar, staff, c, h)
@@ -33,7 +33,7 @@ class EngraverTest {
                 }
             }
             // The same key twice at one moment, for two voices, can share a head.
-            val lost = seen.withIndex().filter { (i, times) -> times != 1 && song.notes.none { it !== song.notes[i] && it.pitch == song.notes[i].pitch && abs(it.beat - song.notes[i].beat) < 0.02 } }
+            val lost = seen.withIndex().filter { (i, times) -> times != (if (song.notes[i].isPrinted) 1 else 0) && song.notes.none { it !== song.notes[i] && it.pitch == song.notes[i].pitch && abs(it.beat - song.notes[i].beat) < 0.02 } }
             assertEquals("${song.title}: ${lost.take(3).map { song.measureAt(song.notes[it.index].start) }}", 0, lost.size)
         }
     }

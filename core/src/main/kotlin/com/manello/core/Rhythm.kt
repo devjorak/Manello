@@ -43,7 +43,9 @@ internal class Rhythm(private val bar: Measure) {
                     it.first < c - TOLERANCE && it.second > c + TOLERANCE && (ends == 2 || ends == 1 && isWide)
                 }
             }
-            if (!crossed && length > 0.26) {
+            // Thirds of a beat, though nothing sounds in its middle.
+            val isTriplet = isWide && length <= 1 + TINY && parts == 2
+            if (!crossed && !isTriplet && length > 0.26) {
                 for (i in 0 until parts) look(from + length * i / parts, length / parts)
                 return
             }

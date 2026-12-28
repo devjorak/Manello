@@ -2,10 +2,10 @@ package com.manello.piano
 
 import android.content.res.AssetManager
 import com.manello.core.Demos
-import com.manello.core.MidiReader
 import com.manello.core.Pedalling
 import com.manello.core.Plan
 import com.manello.core.Song
+import com.manello.core.SongReader
 import com.manello.core.Tunes
 import com.manello.piano.ui.SongRow
 
@@ -16,6 +16,9 @@ class Songs(private val assets: AssetManager, private val pictures: Pictures? = 
     private val entries = assets.open("songs/index.tsv").bufferedReader().useLines { lines ->
         lines.filter { it.isNotEmpty() }.map { it.split('\t') }.map { Entry(it[0], it[1], it[2], it[3], it[4], it[5], it[6]) }.toList()
     }
+
+    private val paces = SongReader.paces(assets.open("songs/pace.tsv").bufferedReader().use { it.readText() })
+    private val files = assets.list("songs").orEmpty().toSet()
 
     private fun row(id: String, title: String, composer: String) = SongRow(id, title, composer, false, pictures?.matching(composer))
 
@@ -36,7 +39,7 @@ class Songs(private val assets: AssetManager, private val pictures: Pictures? = 
 
     fun open(id: String): Song {
         Demos.all.firstOrNull { it.id == id }?.let { return it.song() }
-        val song = MidiReader.read(assets.open("songs/$id.mid").use { it.readBytes() }, title(id)!!)
+        val song = SongReader.readOwn(assets.open(if ("$id.mxl" in files) "songs/$id.mxl" else "songs/$id.mid").use { it.readBytes() }, title(id)!!, paces[id])
         return if (id in PEDALLED) song.withPedals(Pedalling.byEar(song)) else song
     }
 
@@ -49,13 +52,13 @@ class Songs(private val assets: AssetManager, private val pictures: Pictures? = 
 
     /** The licences ask to name who made each edition. */
     fun credits() = entries.joinToString("\n") {
-        "${it.title}, ${it.composer}. Typeset by ${it.typesetter}, ${it.licence}, mutopiaproject.org/ftp/${it.folder}"
+        "${it.title}, ${it.composer}. Typeset by ${it.typesetter}, ${it.licence}, ${if ("noctavepiano" in it.folder) it.folder else "mutopiaproject.org/ftp/${it.folder}"}"
     }
 
     private companion object {
         /** Scores without pedal marks, of music that nobody plays without the pedal. */
         val PEDALLED = setOf(
-            "arabesque-1", "brahms-intermezzo", "brahms-waltz", "clair-de-lune", "gnossienne-1", "gnossienne-3", "gymnopedie-1", "gymnopedie-3", "impromptu-2",
+            "arabesque-1", "ballade-2", "consolation-1", "consolation-4", "brahms-intermezzo", "brahms-waltz", "clair-de-lune", "gnossienne-1", "gnossienne-3", "gymnopedie-1", "gymnopedie-3", "impromptu-2",
             "impromptu-3", "impromptu-4", "mendelssohn-19-1", "moonlight-1", "nocturne-9-2", "pathetique-2", "rach-c-sharp-minor", "scriabin-etude", "strange-lands", "traumerei",
         )
         val CALM_TOO = listOf("gymnopedie-1", "clair-de-lune", "moonlight-1", "nocturne-9-2", "prelude-c-major")

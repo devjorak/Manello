@@ -21,6 +21,15 @@ class Score(
     /** Horizontal place of a moment, in quarter notes. */
     fun xAt(beat: Double) = placeOf(anchors, positions, beat)
 
+    /** When a printed note is over, with all the strokes of its trill. */
+    fun endOf(index: Int): Double {
+        val note = notes[index].note
+        if (!hasOrnaments || note.isGrace || note.sound != null) return note.end
+        return maxOf(note.end, song.tempo.toSeconds(note.beat + note.beats))
+    }
+
+    private val hasOrnaments = notes.any { !it.note.isPrinted }
+
     /** The clef in force on a staff. */
     fun clefAt(staff: Int, beat: Double): Clef = (clefs[staff].lastOrNull { it.first <= beat + 1e-6 } ?: clefs[staff][0]).second
 }

@@ -27,7 +27,7 @@ object MusicXmlWriter {
 <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
 <part id="P1">
 """)
-        val lines = (0..1).map { staff -> lines(notes.filter { staffOf(it) == staff }) }
+        val lines = (0..1).map { staff -> lines(notes.filter { it.note.isPrinted && staffOf(it) == staff }) }
         for ((m, bar) in song.measures.withIndex()) {
             val from = steps(bar.beat)
             val to = steps(bar.beat + bar.beats)

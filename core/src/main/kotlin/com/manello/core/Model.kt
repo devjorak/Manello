@@ -26,6 +26,8 @@ data class Note(
     val sound: ClosedFloatingPointRange<Double>? = null,
     /** Which line of the music this belongs to on its staff, from 1, or 0 when the file does not say. */
     val voice: Int = 0,
+    /** False for the strokes of a trill or a turn that the score leaves to the player. */
+    val isPrinted: Boolean = true,
 ) {
     /** A small note before the beat, which takes no time in the bar. */
     val isGrace get() = beats == 0.0
@@ -54,11 +56,15 @@ data class Measure(
     val fifths: Int,
     /** A short bar that leads into the next one. Its beats are the last ones of a full bar. */
     val isUpbeat: Boolean = false,
+    /** The printed bar goes on after this: a cadenza can be longer than a line. */
+    val goesOn: Boolean = false,
+    /** Beats of the printed bar before this part of it. */
+    val before: Double = 0.0,
 ) {
     val fullBeats get() = numerator * 4.0 / denominator
 
     /** Where beats are counted from. In an upbeat, that is before the bar begins. */
-    val origin get() = if (isUpbeat) beat + beats - fullBeats else beat
+    val origin get() = if (isUpbeat) beat + beats - fullBeats else beat - before
 }
 
 /** Finds the bars that are upbeats: a short one at the start, or the second part of a bar that a repeat cuts in two. */
@@ -86,6 +92,9 @@ class TempoMap(changes: List<Pair<Double, Double>>) {
             seconds[i] = seconds[i - 1] + (beats[i] - beats[i - 1]) * secondsPerBeat[i - 1]
         }
     }
+
+    /** Where the tempo changes, in quarter notes. */
+    val changes get() = beats.toList()
 
     /** 120 beats a minute from start to end is what files say that know no tempo. */
     val isUsual get() = beats.size == 1 && secondsPerBeat[0] == 0.5
@@ -121,6 +130,8 @@ enum class Sort {
     PEDAL,
     /** Words such as "Allegretto". */
     WORDS,
+    /** Notes that share the time of others: "3:2" in [Mark.text] is a triplet. */
+    TUPLET,
 }
 
 /** Something that a score prints beside its notes. [staff] is 0 for the upper one, places are in quarter notes. [track] is where it comes from. */
@@ -164,6 +175,8 @@ class Song(
     }
 
     fun withPedals(pedals: List<ClosedFloatingPointRange<Double>>) = Song(title, notes, tracks, measures, tempo, isLoose, pedals, marks)
+
+    fun withTitle(title: String) = Song(title, notes, tracks, measures, tempo, isLoose, pedals, marks)
 
     fun withNotes(changed: List<Note>) = Song(title, changed, tracks, measures, tempo, isLoose, pedals, marks)
 

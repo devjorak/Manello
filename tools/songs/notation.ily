@@ -1,4 +1,4 @@
-% Writes down what a score says and a MIDI file leaves out: voices, spelling, slurs, loudness, articulation, clefs.
+% Writes down what a score says and a MIDI file leaves out: voices, spelling, slurs, loudness, articulation, clefs, tuplets.
 % lilypond -dno-print-pages -dbackend=null -dinclude-settings=notation.ily SCORE.ly   makes notation.tsv
 #(define mk-port (open-output-file "notation.tsv"))
 #(set-port-encoding! mk-port "UTF-8")
@@ -25,6 +25,7 @@
      ((phrasing-slur-event p e) (say "PHRASE" (ly:event-property e 'span-direction)))
      ((articulation-event p e) (say "A" (format #f "~a" (ly:event-property e 'articulation-type))))
      ((tremolo-event p e) (say "TREM" (ly:event-property e 'tremolo-type)))
+     ((tuplet-span-event p e) (say "TUPLET" (format #f "~a ~a ~a" (ly:event-property e 'span-direction) (ly:event-property e 'denominator 0) (ly:event-property e 'numerator 0))))
      ((arpeggio-event p e) (say "ROLL" ""))
      ((absolute-dynamic-event p e) (say "DYN" (mk-text e)))
      ((crescendo-event p e) (say "LOUDER" (ly:event-property e 'span-direction)))

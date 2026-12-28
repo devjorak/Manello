@@ -227,6 +227,7 @@ private class SheetBrush(private val text: TextMeasurer, private val font: FontF
     private val lower get() = frame.lower
     private var space = 1f
     private var time = 0.0
+    private lateinit var score: Score
     private lateinit var notes: List<PlayedNote>
     private val path = Path()
 
@@ -245,7 +246,7 @@ private class SheetBrush(private val text: TextMeasurer, private val font: FontF
     }
 
     fun DrawScope.drawLine(score: Score, notes: List<PlayedNote>, now: Double, playhead: Float, space: Float, time: Double) {
-        begin(notes, space, time)
+        begin(score, notes, space, time)
         val origin = playhead - s(now)
         staves(maxOf(0f, origin), minOf(size.width, origin + s(score.width)))
         highlight(playhead)
@@ -269,7 +270,7 @@ private class SheetBrush(private val text: TextMeasurer, private val font: FontF
     }
 
     fun DrawScope.drawSystem(score: Score, bars: List<Bar>, notes: List<PlayedNote>, now: Double?, space: Float, time: Double) {
-        begin(notes, space, time)
+        begin(score, notes, space, time)
         val left = space * 1.4f
         val header = Engraver.HEADER.toFloat() * space
         val origin = left + header - s(bars[0].x)
@@ -284,7 +285,8 @@ private class SheetBrush(private val text: TextMeasurer, private val font: FontF
 
     private val thin get() = maxOf(1f, space * 0.12f)
 
-    private fun begin(notes: List<PlayedNote>, space: Float, time: Double) {
+    private fun begin(score: Score, notes: List<PlayedNote>, space: Float, time: Double) {
+        this.score = score
         this.notes = notes
         this.space = space
         this.time = time
@@ -334,8 +336,8 @@ private class SheetBrush(private val text: TextMeasurer, private val font: FontF
             // The piece ends with a thin line and a thick one.
             drawLine(Palette.Ink, Offset(right - space * 0.95f, top), Offset(right - space * 0.95f, bottom), thin)
             drawRect(Palette.Ink, Offset(right - space * 0.5f, top), Size(space * 0.5f, bottom - top))
-        } else drawLine(Palette.Ink, Offset(right, top), Offset(right, bottom), thin)
-        if (isFirstOnLine || !isPage && bar.number > 1) words("${bar.number}", Offset(left + space * 0.4f, middle(0) + s(bar.numberY)), space * 1.25f, Palette.Ink.copy(alpha = 0.5f))
+        } else if (!bar.measure.goesOn) drawLine(Palette.Ink, Offset(right, top), Offset(right, bottom), thin)
+        if (isFirstOnLine || !isPage && bar.number > 1 && bar.measure.before == 0.0) words("${bar.number}", Offset(left + space * 0.4f, middle(0) + s(bar.numberY)), space * 1.25f, Palette.Ink.copy(alpha = 0.5f))
 
         for (staff in 0..1) {
             var x = left + space * 1.1f
@@ -443,7 +445,7 @@ private class SheetBrush(private val text: TextMeasurer, private val font: FontF
         val note = notes[index]
         return when {
             note.hand == null -> Palette.Trouble
-            time >= note.note.start - 0.02 && time < maxOf(note.note.end, note.note.start + 0.12) -> colours.ink(if (staff == 0) Hand.RIGHT else Hand.LEFT)
+            time >= note.note.start - 0.02 && time < maxOf(score.endOf(index), note.note.start + 0.12) -> colours.ink(if (staff == 0) Hand.RIGHT else Hand.LEFT)
             else -> Palette.Ink
         }
     }
