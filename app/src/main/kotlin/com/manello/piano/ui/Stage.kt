@@ -243,7 +243,7 @@ fun Stage(
 }
 
 /** Packs a pose for the graphics chip. */
-private fun shape(pose: HandPose): HandsFrame.Shape {
+internal fun shape(pose: HandPose): HandsFrame.Shape {
     val c = Palette.of(pose.hand)
     return HandsFrame.Shape(
         pose.hand, pose.bones(),
@@ -253,7 +253,7 @@ private fun shape(pose: HandPose): HandsFrame.Shape {
 }
 
 /** Length of a white key in millimetres. */
-private const val KEY_LENGTH = 150.0
+internal const val KEY_LENGTH = 150.0
 
 private fun keyboardHeight(available: Dp, big: Boolean): Dp =
     (available * if (big) 0.4f else 0.3f).coerceIn(72.dp, if (big) 230.dp else 170.dp)
@@ -275,7 +275,7 @@ private fun DrawScope.label(text: TextMeasurer, value: String, center: Offset, s
 }
 
 /** Sparks where a finger strikes, and a glow along the keys that sound. */
-private fun DrawScope.drawSparks(scene: StageScene, trails: List<Trail>, time: Double, view: Pair<Double, Double>) {
+internal fun DrawScope.drawSparks(scene: StageScene, trails: List<Trail>, time: Double, view: Pair<Double, Double>) {
     val scale = size.width / view.second.toFloat()
     fun strike(pitch: Int, hand: Hand?, from: Double, down: Boolean) {
         val age = (time - from).toFloat()
@@ -321,7 +321,7 @@ private fun DrawScope.drawRising(trails: List<Trail>, time: Double, ahead: Doubl
     }
 }
 
-private fun DrawScope.drawFingerNumbers(hands: List<HandPose>, view: Pair<Double, Double>, front: Float, text: TextMeasurer) {
+internal fun DrawScope.drawFingerNumbers(hands: List<HandPose>, view: Pair<Double, Double>, front: Float, text: TextMeasurer) {
     val scale = size.width / view.second.toFloat()
     val deep = front / KEY_LENGTH.toFloat()
     val radius = (8.5f * scale).coerceIn(7.dp.toPx(), 12.dp.toPx())
@@ -333,7 +333,7 @@ private fun DrawScope.drawFingerNumbers(hands: List<HandPose>, view: Pair<Double
     }
 }
 
-private fun DrawScope.drawLanes(view: Pair<Double, Double>) {
+internal fun DrawScope.drawLanes(view: Pair<Double, Double>) {
     val scale = size.width / view.second.toFloat()
     for (p in Keyboard.LOWEST..Keyboard.HIGHEST) if (p % 12 == 0 || p % 12 == 5) {
         val x = ((Keyboard.x(p) - Keyboard.WHITE_WIDTH / 2 - view.first) * scale).toFloat()
@@ -341,7 +341,7 @@ private fun DrawScope.drawLanes(view: Pair<Double, Double>) {
     }
 }
 
-private fun DrawScope.drawFalling(scene: StageScene, time: Double, ahead: Double, view: Pair<Double, Double>, text: TextMeasurer, labels: NoteLabels) {
+internal fun DrawScope.drawFalling(scene: StageScene, time: Double, ahead: Double, view: Pair<Double, Double>, text: TextMeasurer, labels: NoteLabels) {
     val scale = size.width / view.second.toFloat()
     fun px(mm: Double) = ((mm - view.first) * scale).toFloat()
     val perSecond = size.height / ahead.toFloat()
@@ -419,7 +419,7 @@ private fun hint(scene: StageScene, pitch: Int, time: Double): Color {
     return Palette.Ivory
 }
 
-private fun DrawScope.drawKeyboard(
+internal fun DrawScope.drawKeyboard(
     scene: StageScene, time: Double, view: Pair<Double, Double>, height: Float, touched: Map<Int, Int>,
     held: Map<Int, Held>, wanted: Set<Int>, hands: List<HandPose>?, text: TextMeasurer, labels: NoteLabels,
 ) {

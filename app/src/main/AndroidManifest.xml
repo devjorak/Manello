@@ -31,7 +31,7 @@
             </intent-filter>
         </activity>
 
-        <!-- Hands sheet music to the app the user shares it with, and nothing else. -->
+        <!-- Hands sheet music and videos to the app the user shares them with, and nothing else. -->
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.files"

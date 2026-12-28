@@ -114,6 +114,20 @@ fun SheetLine(
     }
 }
 
+/** The sliding score for pictures that are not on the screen. */
+internal class SheetStrip(private val score: Score, private val notes: List<PlayedNote>, private val tempo: TempoMap, measurer: TextMeasurer, musicFont: FontFamily) {
+    private val frame = Frame(score.bars)
+    private val brush = SheetBrush(measurer, musicFont, frame)
+
+    /** Fills all of the space. */
+    fun DrawScope.draw(time: Double) {
+        val space = size.height / frame.height
+        drawRect(Palette.Paper)
+        val playhead = maxOf(size.width * PLAYHEAD, (Engraver.HEADER.toFloat() + 1.5f) * space)
+        with(brush) { drawLine(score, notes, score.xAt(tempo.toBeats(maxOf(0.0, time))), playhead, space, time) }
+    }
+}
+
 /** The score as lines on a page. Scrolls by hand, and turns itself while the song plays. */
 @Composable
 fun SheetPage(

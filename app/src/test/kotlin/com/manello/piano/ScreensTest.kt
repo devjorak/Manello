@@ -62,6 +62,12 @@ import com.manello.piano.ui.Writing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Rule
+import com.manello.piano.ui.VideoPicture
+import com.manello.piano.ui.VideoPlan
+import com.manello.piano.ui.VideoShape
+import com.manello.piano.ui.VideoState
+import com.manello.piano.ui.VideoStudio
+import androidx.compose.ui.graphics.asImageBitmap
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.RobolectricTestRunner
@@ -321,6 +327,61 @@ class ScreensTest {
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("falling").fetchSemanticsNodes().isNotEmpty() }
         save("hands-small")
     }
+
+    @Test fun `pictures of a video`() {
+        val song = load("carousel")
+        for (shape in VideoShape.entries) {
+            val plan = VideoPlan(shape, 0.0, 30.0, hasSheet = shape != VideoShape.POST)
+            val film = VideoPicture(ApplicationProvider.getApplicationContext(), plan, song, HandLook(), NoteLabels(), pictures, if (shape == VideoShape.WIDE) "chopin" else "candles", 0.6f, musicFont, shape.width / 2, shape.height / 2)
+            val picture = Bitmap.createBitmap(film.width, film.height, Bitmap.Config.ARGB_8888)
+            film.draw(picture.asImageBitmap(), 9.0, 2.0)
+            File("build/screens/video-${shape.name}.png").outputStream().use { picture.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            assertTrue(film.keyTop in film.height * 4 / 10..film.height * 8 / 10)
+            assertEquals(2, film.hands(9.0)!!.hands.size)
+        }
+    }
+
+    private class FakeStudio : VideoStudio {
+        override var state by mutableStateOf<VideoState?>(null)
+        var plan: VideoPlan? = null
+        override fun make(plan: VideoPlan) {
+            this.plan = plan
+            state = VideoState.Making(0.4f)
+        }
+        override fun close() { state = null }
+        override fun share() = Unit
+        override fun save() = Unit
+    }
+
+    private fun film(name: String): FakeStudio {
+        val studio = FakeStudio()
+        val song = load("carousel")
+        compose.setContent { App { SongScreen(song, FakeTransport(20.0), musicFont, {}, {}, picture = "candles", studio = studio) } }
+        if (name.endsWith("small")) compose.onNodeWithContentDescription("Options").performClick() else compose.onNodeWithText("Options").performClick()
+        save("options-$name")
+        compose.onNodeWithText("Make a video").performClick()
+        compose.waitUntil(20_000) { compose.onAllNodesWithTag("preview").fetchSemanticsNodes().isNotEmpty() }
+        Thread.sleep(700)
+        save(name)
+        return studio
+    }
+
+    @Test fun `making a video`() {
+        val studio = film("video")
+        compose.onNodeWithText("YouTube").performClick()
+        compose.onNodeWithTag("video options").performScrollToNode(hasText("Here, 0:20"))
+        compose.onNodeWithText("Here, 0:20").performClick()
+        compose.onNodeWithText("15 seconds").performClick()
+        compose.onNodeWithText("Make video", substring = true).performClick()
+        assertEquals(VideoPlan(VideoShape.WIDE, 20.0, 35.0), studio.plan)
+        save("video-making")
+        studio.state = VideoState.Ready("Waltz.mp4", true)
+        save("video-ready")
+        compose.onNodeWithText("Close").performClick()
+        assertEquals(null, studio.state)
+    }
+
+    @Test @Config(qualifiers = SMALL) fun `making a video on a small phone on its side`() { film("video-small") }
 
     @Test fun `cutting a song`() {
         val look = FakeLook()

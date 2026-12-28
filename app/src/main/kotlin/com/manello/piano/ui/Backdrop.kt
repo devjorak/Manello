@@ -54,15 +54,7 @@ fun Backdrop(id: String?, strength: Float, modifier: Modifier = Modifier) {
         if (image != null) {
             // Scenes move up, clear of the keys.
             Image(image, null, Modifier.fillMaxSize(), alignment = LOWER, contentScale = ContentScale.Crop, alpha = 0.25f + 0.75f * strength)
-            Canvas(Modifier.fillMaxSize()) {
-                val shade = 0.72f - 0.68f * strength
-                drawRect(
-                    Brush.verticalGradient(
-                        0f to Palette.Night.copy(alpha = minOf(1f, shade + 0.25f)), 0.3f to Palette.Night.copy(alpha = shade * 0.75f),
-                        0.75f to Palette.Night.copy(alpha = shade), 1f to Palette.Night.copy(alpha = minOf(1f, shade + 0.3f)),
-                    ),
-                )
-            }
+            Canvas(Modifier.fillMaxSize()) { drawShade(strength) }
         } else if (!isPortrait) {
             Canvas(Modifier.fillMaxSize()) { drawNight(0.0) }
         }
@@ -74,9 +66,37 @@ fun Backdrop(id: String?, strength: Float, modifier: Modifier = Modifier) {
 fun ComposerBehind(id: String?, strength: Float, modifier: Modifier) {
     val face = LocalPictures.current?.faceIn(id) ?: return
     val image = picture(id, 1200) ?: return
-    Canvas(modifier.clipToBounds()) {
-        // A tiny head between the notes would look odd. The bar at the top shows it then.
-        if (size.height < 90.dp.toPx()) return@Canvas
+    // A tiny head between the notes would look odd. The bar at the top shows it then.
+    Canvas(modifier.clipToBounds()) { if (size.height >= 90.dp.toPx()) drawComposer(image, face, strength) }
+}
+
+/** Dims a scene, most of all where words and keys are. */
+private fun DrawScope.drawShade(strength: Float) {
+    val shade = 0.72f - 0.68f * strength
+    drawRect(
+        Brush.verticalGradient(
+            0f to Palette.Night.copy(alpha = minOf(1f, shade + 0.25f)), 0.3f to Palette.Night.copy(alpha = shade * 0.75f),
+            0.75f to Palette.Night.copy(alpha = shade), 1f to Palette.Night.copy(alpha = minOf(1f, shade + 0.3f)),
+        ),
+    )
+}
+
+/** What [Backdrop] shows, for pictures that are not on the screen. */
+internal fun DrawScope.drawBackdrop(image: ImageBitmap?, strength: Float) {
+    drawRect(Palette.Night)
+    if (image == null) return drawNight(0.0)
+    val scale = maxOf(size.width / image.width, size.height / image.height)
+    val width = image.width * scale
+    val height = image.height * scale
+    drawImage(
+        image, dstOffset = IntOffset(((size.width - width) / 2).roundToInt(), ((size.height - height) * 0.65f).roundToInt()), dstSize = IntSize(width.roundToInt(), height.roundToInt()),
+        alpha = 0.25f + 0.75f * strength, filterQuality = FilterQuality.Medium,
+    )
+    drawShade(strength)
+}
+
+internal fun DrawScope.drawComposer(image: ImageBitmap, face: Pictures.Face, strength: Float) {
+    run {
         val fills = maxOf(size.width / image.width, size.height / image.height)
         val scale = minOf(fills, (if (size.width < size.height * 2.2f) 0.86f else 1.1f) * size.height / (face.size * image.height))
         val width = image.width * scale

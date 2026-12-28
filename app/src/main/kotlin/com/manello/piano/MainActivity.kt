@@ -42,6 +42,8 @@ import com.manello.piano.ui.ManelloTheme
 import com.manello.piano.ui.MessageDialog
 import com.manello.piano.ui.SongScreen
 import com.manello.piano.ui.TrackPicker
+import com.manello.piano.ui.VideoPlan
+import com.manello.piano.ui.VideoStudio
 import com.manello.piano.ui.WorkingScreen
 
 class MainActivity : ComponentActivity() {
@@ -82,6 +84,16 @@ private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provid
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let(model::open) }
     val picturePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? -> uri?.let(model::ownPicture) }
     val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let(model::ownMusic) }
+    val videoSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri: Uri? -> model.studio.saveTo(uri) }
+    val studio = remember(model) {
+        object : VideoStudio {
+            override val state get() = model.studio.state
+            override fun make(plan: VideoPlan) = model.makeVideo(plan)
+            override fun close() = model.studio.close()
+            override fun share() = model.studio.share()
+            override fun save() = model.studio.save()
+        }
+    }
     val musicFont = remember { FontFamily(Font("fonts/Bravura.otf", context.assets)) }
     var isLooking by rememberSaveable { mutableStateOf(false) }
     var isWide by rememberSaveable { mutableStateOf(false) }
@@ -135,6 +147,7 @@ private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provid
                 onLook = { isLooking = true },
                 onWide = if (isPhone) ({ isWide = !isWide }) else null,
                 picture = model.pictures.behind(model.picture, screen.song.about + " " + screen.song.title), pictureStrength = model.pictureStrength,
+                studio = studio,
             )
         }
     }
@@ -154,12 +167,13 @@ private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provid
         }
         model.picking = null
     }
+    LaunchedEffect(model.studio.saving) { model.studio.saving?.let(videoSaver::launch) }
     LaunchedEffect(model.sending) {
-        val uri = model.sending ?: return@LaunchedEffect
+        val (uri, type) = model.sending ?: return@LaunchedEffect
         model.sent()
-        val send = Intent(Intent.ACTION_SEND).setType("application/vnd.recordare.musicxml+xml").putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        val send = Intent(Intent.ACTION_SEND).setType(type).putExtra(Intent.EXTRA_STREAM, uri).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
         send.clipData = ClipData.newRawUri(null, uri)
-        context.startActivity(Intent.createChooser(send, "Send sheet music"))
+        context.startActivity(Intent.createChooser(send, if (type.startsWith("video")) "Share video" else "Send sheet music"))
     }
 }
 

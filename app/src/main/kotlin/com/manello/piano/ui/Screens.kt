@@ -274,7 +274,10 @@ fun SongScreen(
     onWide: (() -> Unit)? = null,
     picture: String? = null,
     pictureStrength: Float = 0.5f,
+    /** Makes videos, where that is possible. */
+    studio: VideoStudio? = null,
 ) {
+    var filming by rememberSaveable { mutableStateOf(false) }
     var picked by rememberSaveable { mutableStateOf<View?>(null) }
     var details by remember { mutableStateOf(startWithDetails) }
     var options by remember { mutableStateOf(false) }
@@ -323,11 +326,18 @@ fun SongScreen(
                 }
                 if (!short) Controls(song, transport) { options = true }
             }
-            if (options) Options(song, transport, view, { picked = it }, if (short) onLook else null) { options = false }
+            if (options) Options(song, transport, view, { picked = it }, if (short) onLook else null, if (studio != null) ({ filming = true }) else null) { options = false }
         }
         editing?.let { index -> song.analysis.fingering.notes.getOrNull(index)?.let { FingerPicker(song, it, index, transport) { editing = null } } }
         if (details) Details(song, transport, onHandSize) { details = false }
         transport.result?.let { ResultDialog(it, song.title, transport) }
+        if (studio != null) {
+            if (filming) {
+                BackHandler { filming = false }
+                VideoPanel(song, transport.time, transport.speed, transport.loop, transport.labels, picture, pictureStrength, musicFont, { filming = false; studio.make(it) }) { filming = false }
+            }
+            studio.state?.let { VideoDialog(it, studio) }
+        }
     }
 }
 
@@ -446,7 +456,7 @@ private fun Speed(transport: Transport) {
 
 /** Everything that can be set about playing this piece, in words and in one place. */
 @Composable
-private fun Options(song: LoadedSong, transport: Transport, view: View, onView: (View) -> Unit, onLook: (() -> Unit)?, onClose: () -> Unit) {
+private fun Options(song: LoadedSong, transport: Transport, view: View, onView: (View) -> Unit, onLook: (() -> Unit)?, onVideo: (() -> Unit)?, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClickLabel = "Close", onClick = onClose))
@@ -457,6 +467,20 @@ private fun Options(song: LoadedSong, transport: Transport, view: View, onView: 
             Column {
                 PanelTitle("Options", onClose)
                 LazyColumn(Modifier.testTag("options"), contentPadding = PaddingValues(bottom = 16.dp)) {
+                    if (onVideo != null || onLook != null) item {
+                        Column {
+                            if (onVideo != null) Way("Make a video", "For TikTok, Shorts, Instagram or YouTube", Icons.Film) {
+                                onClose()
+                                if (transport.isPlaying) transport.togglePlay()
+                                onVideo()
+                            }
+                            if (onLook != null) Way("Hands, picture and music", null, Icons.Paint) {
+                                onClose()
+                                onLook()
+                            }
+                            HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 8.dp), color = Palette.Line)
+                        }
+                    }
                     item {
                         Choices("How hard", "The tune and the bass stay. Less in between.", Level.entries, transport.level, { it.label }) {
                             onClose()
@@ -521,21 +545,23 @@ private fun Options(song: LoadedSong, transport: Transport, view: View, onView: 
                             }
                         }
                     }
-                    if (onLook != null) item {
-                        Row(
-                            Modifier.fillMaxWidth().clickable(role = Role.Button) {
-                                onClose()
-                                onLook()
-                            }.heightIn(min = 56.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Paint, null, Modifier.padding(end = 16.dp).size(24.dp), tint = Palette.Gold)
-                            Text("Hands, picture and music", style = MaterialTheme.typography.bodyLarge, color = Palette.Gold)
-                        }
-                    }
                 }
             }
         }
     }
+}
+
+/** A line that leads somewhere else. */
+@Composable
+private fun Way(title: String, detail: String?, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) = Row(
+    Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = onClick).heightIn(min = 56.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    Icon(icon, null, Modifier.padding(end = 16.dp).size(24.dp), tint = Palette.Gold)
+    Column(Modifier.weight(1f)) {
+        Text(title, style = MaterialTheme.typography.bodyLarge, color = Palette.Gold)
+        if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+    }
+    Icon(Icons.Next, null, tint = Palette.Muted)
 }
 
 /** The top line of a panel. It stays while the rest scrolls, so that the way out is always there. */
@@ -554,7 +580,7 @@ private fun Heading(title: String, detail: String?) = Column(Modifier.padding(st
 
 /** A question with a few answers side by side. */
 @Composable
-private fun <T> Choices(title: String, detail: String?, all: List<T>, chosen: T, label: (T) -> String, onPick: (T) -> Unit) {
+internal fun <T> Choices(title: String, detail: String?, all: List<T>, chosen: T, label: (T) -> String, onPick: (T) -> Unit) {
     Heading(title, detail)
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (x in all) FilterChip(x == chosen, { if (x != chosen) onPick(x) }, { Text(label(x)) })

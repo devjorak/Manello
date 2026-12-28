@@ -10,6 +10,8 @@ import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.text.font.Font
+import androidx.compose.ui.text.font.FontFamily
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.manello.core.Analyzer
@@ -427,6 +429,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
 
     fun home() {
         work?.cancel()
+        studio.close()
         recorder.stop()
         stopPlaying()
         current = null
@@ -448,8 +451,8 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         }
     }
 
-    /** A file that other apps may read, waiting to be sent. */
-    var sending by mutableStateOf<Uri?>(null)
+    /** A file that other apps may read, waiting to be sent, and its type. */
+    var sending by mutableStateOf<Pair<Uri, String>?>(null)
         private set
 
     fun sent() {
@@ -463,9 +466,25 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
             val app = getApplication<Application>()
             val file = withContext(Dispatchers.IO) {
                 val folder = java.io.File(app.cacheDir, "sheets").apply { mkdirs() }
-                java.io.File(folder, name.map { if (it.isLetterOrDigit() || it in " -_") it else '_' }.joinToString("").take(60) + ".musicxml").apply { writeBytes(bytes) }
+                java.io.File(folder, plainName(name) + ".musicxml").apply { writeBytes(bytes) }
             }
-            sending = androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".files", file)
+            sending = androidx.core.content.FileProvider.getUriForFile(app, app.packageName + ".files", file) to "application/vnd.recordare.musicxml+xml"
+        }
+    }
+
+    // ---- Videos ----
+
+    val studio = Studio(app, viewModelScope, audio) { sending = it to "video/mp4" }
+
+    fun makeVideo(plan: com.manello.piano.ui.VideoPlan) {
+        val song = (screen as? Screen.Playing)?.song ?: return
+        stopPlaying()
+        val behind = pictures.behind(picture, song.about + " " + song.title)
+        val look = look.hands
+        val labels = labels
+        val strength = pictureStrength
+        studio.make(plan, song, speed) { w, h ->
+            com.manello.piano.ui.VideoPicture(getApplication(), plan, song, look, labels, pictures, behind, strength, FontFamily(Font("fonts/Bravura.otf", getApplication<Application>().assets)), w, h)
         }
     }
 
