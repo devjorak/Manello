@@ -1,5 +1,6 @@
 package com.manello.piano.ui
 
+import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -57,17 +58,28 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
+import com.manello.core.Accidentals
 import com.manello.core.Analysis
+import com.manello.core.Difficulty
 import com.manello.core.Hand
 import com.manello.core.HandPose
 import com.manello.core.HandSize
 import com.manello.core.Keyboard
+import com.manello.core.Level
+import com.manello.core.Meter
+import com.manello.core.NameStyle
+import com.manello.core.Note
+import com.manello.core.NoteLabels
+import com.manello.core.PlayedNote
+import com.manello.core.Reading
 import com.manello.core.Score
 import com.manello.core.Song
 import com.manello.core.Verdict
@@ -75,7 +87,16 @@ import com.manello.core.Verdict
 enum class View(val label: String) { FALLING("Falling notes"), BOTH("Both"), SHEET("Sheet music") }
 
 /** [about] says who wrote it, as far as anybody knows. */
-class LoadedSong(val title: String, val analysis: Analysis, val score: Score, val scene: StageScene, val about: String = "")
+class LoadedSong(
+    val title: String, val analysis: Analysis, val score: Score, val scene: StageScene, val about: String = "",
+    /** The parts of the file that the user did not pick. */
+    val others: List<Note> = emptyList(),
+    /** Notes whose finger the user chose, by index in the fingering. */
+    val own: Set<Int> = emptySet(),
+)
+
+/** How well somebody played along: [percent] of right keys, and the best so far, if there is one. */
+class Result(val percent: Int, val right: Int, val wrong: Int, val before: Int?)
 
 /** Transport state the song screen reads every frame. */
 interface Transport {
@@ -105,6 +126,39 @@ interface Transport {
 
     /** Null shows the hands of the song. */
     fun hands(): List<HandPose>? = null
+
+    /** How much of the piece is left to play. */
+    val level: Level get() = Level.ORIGINAL
+    fun changeLevel(value: Level) = Unit
+
+    /** How a MIDI file is written down. Null for music that came as a score. */
+    val reading: Reading? get() = null
+    fun changeReading(value: Reading) = Unit
+
+    /** What the falling notes say. */
+    val labels: NoteLabels get() = NoteLabels()
+    fun changeLabels(value: NoteLabels) = Unit
+
+    /** Gives one note another finger, or the best one again when [hand] is null. */
+    fun changeFinger(index: Int, hand: Hand?, finger: Int) = Unit
+    fun resetFingers() = Unit
+
+    /** A metronome that goes with the song. */
+    val isCounting: Boolean get() = false
+    fun count(on: Boolean) = Unit
+
+    /** The parts that were not picked sound too. */
+    val hearsOthers: Boolean get() = false
+    fun hearOthers(on: Boolean) = Unit
+
+    val isFavourite: Boolean get() = false
+    fun favour(on: Boolean) = Unit
+
+    /** Keys that were hit and missed so far, and how it went at the end. */
+    val right: Int get() = 0
+    val wrong: Int get() = 0
+    val result: Result? get() = null
+    fun closeResult() = Unit
 }
 
 // ---- Verdict wording ------------------------------------------------------------------------------
@@ -221,68 +275,106 @@ fun SongScreen(
     picture: String? = null,
     pictureStrength: Float = 0.5f,
 ) {
-    var view by remember { mutableStateOf(View.BOTH) }
+    var picked by rememberSaveable { mutableStateOf<View?>(null) }
     var details by remember { mutableStateOf(startWithDetails) }
+    var options by remember { mutableStateOf(false) }
+    /** The note that gets another finger. */
+    var editing by remember { mutableStateOf<Int?>(null) }
     val analysis = song.analysis
 
     Box(Modifier.fillMaxSize()) {
         Backdrop(picture, pictureStrength)
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
-        val short = maxHeight < 480.dp
-        // An upright phone has no room for the title beside everything else.
-        val narrow = maxWidth < 480.dp
-        Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().height(if (short || narrow) 48.dp else 64.dp), verticalAlignment = Alignment.CenterVertically) {
-                IconButton(onBack) { Icon(Icons.Back, "Back to songs", tint = Palette.Ivory) }
-                if (!narrow && LocalPictures.current?.faceIn(picture) != null) {
-                    Portrait(picture, "", Modifier.padding(end = 12.dp).size(36.dp).clip(CircleShape).border(1.dp, Palette.Gold, CircleShape))
+            // A phone on its side. Every line above the keys takes room from the hands there.
+            val short = maxHeight < 480.dp
+            // An upright phone has no room for the title beside everything else.
+            val narrow = maxWidth < 480.dp
+            val view = picked ?: if (short) View.FALLING else View.BOTH
+            Column(Modifier.fillMaxSize()) {
+                if (short) {
+                    ShortBar(song, transport, onBack, { details = true }, { options = true }, onWide)
+                } else {
+                    TopBar(song, transport, narrow, picture, onBack, { details = true }, onWide, onLook)
                 }
-                Column(Modifier.weight(1f)) {
-                    Text(song.title, style = MaterialTheme.typography.titleMedium, color = Palette.Ivory, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (!short && !narrow && song.about.isNotEmpty()) {
-                        Text(song.about, style = MaterialTheme.typography.bodySmall, color = Palette.Ivory.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+                    val sheetHeight = if (short) (maxHeight * 0.32f).coerceIn(84.dp, 120.dp) else (maxHeight * 0.36f).coerceIn(110.dp, 230.dp)
+                    Column {
+                        val notes = analysis.fingering.notes
+                        val tempo = analysis.song.tempo
+                        if (view == View.BOTH) {
+                            SheetLine(song.score, notes, tempo, { transport.time }, musicFont, transport::seek, Modifier.fillMaxWidth().height(sheetHeight))
+                        }
+                        if (view == View.SHEET) {
+                            SheetPage(song.score, notes, tempo, { transport.time }, transport.isPlaying, musicFont, transport::seek, Modifier.fillMaxSize())
+                        } else {
+                            Stage(
+                                song.scene, { transport.time }, transport::seek, transport::press, transport::lift,
+                                Modifier.weight(1f).fillMaxWidth(),
+                                hands = { transport.hands() ?: song.scene.hands(transport.time) },
+                                held = { transport.held }, wanted = { transport.wanted }, hasBigKeys = short, labels = transport.labels,
+                                onNote = {
+                                    if (transport.isPlaying) transport.togglePlay()
+                                    editing = it
+                                },
+                                picture = picture, pictureStrength = pictureStrength,
+                            )
+                        }
                     }
                 }
-                if (!narrow) {
-                    if (transport.piano != null) PianoBadge("MIDI")
-                    VerdictChip(analysis) { details = true }
-                }
-                if (onWide != null) IconButton(onWide) { Icon(Icons.Turn, "Turn the screen", tint = Palette.Ivory) }
-                IconButton(onLook) { Icon(Icons.Look, "Background and music", tint = Palette.Ivory) }
+                if (!short) Controls(song, transport) { options = true }
             }
-            if (narrow) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                Text(song.about, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Palette.Ivory.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-                if (transport.piano != null) PianoBadge("MIDI")
-                VerdictChip(analysis) { details = true }
-            }
-            BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
-                val all = maxHeight
-                Column {
-                    val notes = analysis.fingering.notes
-                    val tempo = analysis.song.tempo
-                    if (view == View.BOTH) {
-                        SheetLine(
-                            song.score, notes, tempo, { transport.time }, musicFont, transport::seek,
-                            Modifier.fillMaxWidth().height((all * 0.36f).coerceIn(110.dp, 230.dp)),
-                        )
-                    }
-                    if (view == View.SHEET) {
-                        SheetPage(song.score, notes, tempo, { transport.time }, transport.isPlaying, musicFont, transport::seek, Modifier.fillMaxSize())
-                    }
-                    if (view != View.SHEET) {
-                        Stage(
-                            song.scene, { transport.time }, transport::seek, transport::press, transport::lift,
-                            Modifier.weight(1f).fillMaxWidth(),
-                            hands = { transport.hands() ?: song.scene.hands(transport.time) },
-                            held = { transport.held }, wanted = { transport.wanted }, picture = picture, pictureStrength = pictureStrength,
-                        )
-                    }
-                }
-            }
-            Controls(song, transport, view, { view = it }, short)
+            if (options) Options(song, transport, view, { picked = it }, if (short) onLook else null) { options = false }
         }
-        }
+        editing?.let { index -> song.analysis.fingering.notes.getOrNull(index)?.let { FingerPicker(song, it, index, transport) { editing = null } } }
         if (details) Details(song, transport, onHandSize) { details = false }
+        transport.result?.let { ResultDialog(it, song.title, transport) }
+    }
+}
+
+@Composable
+private fun TopBar(
+    song: LoadedSong, transport: Transport, narrow: Boolean, picture: String?, onBack: () -> Unit, onDetails: () -> Unit, onWide: (() -> Unit)?, onLook: () -> Unit,
+) {
+    Row(Modifier.fillMaxWidth().height(if (narrow) 48.dp else 64.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onBack) { Icon(Icons.Back, "Back to songs", tint = Palette.Ivory) }
+        if (!narrow && LocalPictures.current?.faceIn(picture) != null) {
+            Portrait(picture, "", Modifier.padding(end = 12.dp).size(36.dp).clip(CircleShape).border(1.dp, Palette.Gold, CircleShape))
+        }
+        Column(Modifier.weight(1f)) {
+            Text(song.title, style = MaterialTheme.typography.titleMedium, color = Palette.Ivory, maxLines = 1, overflow = TextOverflow.Ellipsis)
+            if (!narrow && song.about.isNotEmpty()) {
+                Text(song.about, style = MaterialTheme.typography.bodySmall, color = Palette.Ivory.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            }
+        }
+        if (!narrow) {
+            if (transport.piano != null) PianoBadge("MIDI")
+            VerdictChip(song.analysis, onDetails)
+        }
+        IconButton({ transport.favour(!transport.isFavourite) }) {
+            if (transport.isFavourite) Icon(Icons.Heart, "Remove from favourites", tint = Palette.Gold) else Icon(Icons.HeartLine, "Add to favourites", tint = Palette.Ivory)
+        }
+        if (onWide != null) IconButton(onWide) { Icon(Icons.Turn, "Turn the screen", tint = Palette.Ivory) }
+        IconButton(onLook) { Icon(Icons.Photo, "Background and music", tint = Palette.Ivory) }
+    }
+    if (narrow) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(song.about, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Palette.Ivory.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        if (transport.piano != null) PianoBadge("MIDI")
+        VerdictChip(song.analysis, onDetails)
+    }
+}
+
+/** Everything a phone on its side needs, in one line. */
+@Composable
+private fun ShortBar(song: LoadedSong, transport: Transport, onBack: () -> Unit, onDetails: () -> Unit, onOptions: () -> Unit, onWide: (() -> Unit)?) {
+    Row(Modifier.fillMaxWidth().height(48.dp).background(Palette.Night.copy(alpha = 0.55f)), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onBack) { Icon(Icons.Back, "Back to songs", tint = Palette.Ivory) }
+        IconButton({ transport.seek(0.0) }) { Icon(Icons.Restart, "Back to the start", tint = Palette.Ivory) }
+        PlayButton(transport, 40.dp)
+        SeekBar(song, transport, Modifier.weight(1f).padding(start = 10.dp))
+        Clock(song, transport)
+        VerdictChip(song.analysis, onDetails)
+        if (onWide != null) IconButton(onWide) { Icon(Icons.Turn, "Turn the screen", tint = Palette.Ivory) }
+        IconButton(onOptions) { Icon(Icons.Look, "Options", tint = Palette.Ivory) }
     }
 }
 
@@ -299,71 +391,246 @@ private fun VerdictChip(analysis: Analysis, onClick: () -> Unit) {
 }
 
 @Composable
-private fun Controls(song: LoadedSong, transport: Transport, view: View, onView: (View) -> Unit, short: Boolean) {
-    val duration = song.analysis.song.duration
+private fun PlayButton(transport: Transport, size: Dp) = IconButton(transport::togglePlay, Modifier.size(size).background(Palette.Gold, CircleShape)) {
+    Icon(if (transport.isPlaying) Icons.Pause else Icons.Play, if (transport.isPlaying) "Pause" else "Play", tint = Palette.Ink)
+}
+
+@Composable
+private fun SeekBar(song: LoadedSong, transport: Transport, modifier: Modifier) {
+    val duration = maxOf(0.1f, song.analysis.song.duration.toFloat())
+    Slider(transport.time.toFloat().coerceIn(0f, duration), { transport.seek(it.toDouble()) }, modifier.describe("Place in the song"), valueRange = 0f..duration, colors = sliderColors())
+}
+
+@Composable
+private fun Clock(song: LoadedSong, transport: Transport) = Text(
+    "${clock(transport.time)} / ${clock(song.analysis.song.duration)}", Modifier.padding(horizontal = 8.dp),
+    style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"), color = Palette.Muted, maxLines = 1,
+)
+
+@Composable
+private fun Controls(song: LoadedSong, transport: Transport, onOptions: () -> Unit) {
     Column(Modifier.fillMaxWidth().clip(RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)).background(Palette.Panel.copy(alpha = 0.94f)).padding(horizontal = 10.dp, vertical = 6.dp)) {
-        val row = @Composable {
+        Row(verticalAlignment = Alignment.CenterVertically) {
             IconButton({ transport.seek(0.0) }) { Icon(Icons.Restart, "Back to the start", tint = Palette.Ivory) }
-            IconButton(
-                transport::togglePlay,
-                Modifier.size(if (short) 44.dp else 52.dp).background(Palette.Gold, CircleShape),
-            ) {
-                Icon(if (transport.isPlaying) Icons.Pause else Icons.Play, if (transport.isPlaying) "Pause" else "Play", tint = Palette.Ink)
-            }
+            PlayButton(transport, 52.dp)
+            SeekBar(song, transport, Modifier.weight(1f).padding(start = 8.dp))
+            Clock(song, transport)
         }
-        val seekBar = @Composable { modifier: Modifier ->
-            Slider(
-                transport.time.toFloat().coerceIn(0f, duration.toFloat()), { transport.seek(it.toDouble()) }, modifier,
-                valueRange = 0f..maxOf(0.1f, duration.toFloat()),
-                colors = sliderColors(),
-            )
-        }
-        val time = @Composable {
-            Text(
-                "${clock(transport.time)} / ${clock(duration)}", Modifier.padding(horizontal = 8.dp),
-                style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"), color = Palette.Muted,
-            )
-        }
-        if (short) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                row()
-                time()
-                seekBar(Modifier.weight(1f))
-                Chips(song, transport, view, onView, Modifier.weight(1.4f).padding(start = 8.dp))
+        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+            Speed(transport)
+            Spacer(Modifier.width(8.dp))
+            FilterChip(transport.isFollowing, { transport.follow(!transport.isFollowing) }, { Text("Wait for me") })
+            Spacer(Modifier.weight(1f))
+            Surface(onOptions, shape = CircleShape, color = Palette.Raised, contentColor = Palette.Ivory) {
+                BoxWithConstraints {
+                    val room = maxWidth
+                    Row(Modifier.heightIn(min = 44.dp).padding(horizontal = 14.dp), verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Look, if (room < 100.dp) "Options" else null, Modifier.size(20.dp))
+                        if (room >= 100.dp) Text("Options", Modifier.padding(start = 8.dp), style = MaterialTheme.typography.labelLarge, maxLines = 1)
+                    }
+                }
             }
-        } else {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                row()
-                seekBar(Modifier.weight(1f).padding(start = 8.dp))
-                time()
-            }
-            Chips(song, transport, view, onView, Modifier.fillMaxWidth())
         }
     }
 }
 
 @Composable
-private fun Chips(song: LoadedSong, transport: Transport, view: View, onView: (View) -> Unit, modifier: Modifier) {
-    Row(modifier.horizontalScroll(rememberScrollState()), horizontalArrangement = Arrangement.spacedBy(8.dp), verticalAlignment = Alignment.CenterVertically) {
-        val percent = Math.round(transport.speed * 100).toInt()
-        Row(Modifier.clip(CircleShape).background(Palette.Raised), verticalAlignment = Alignment.CenterVertically) {
-            IconButton({ transport.changeSpeed((percent - 10).coerceAtLeast(20) / 100.0) }) { Icon(Icons.Previous, "Slower", tint = Palette.Ivory) }
-            Text("$percent%", style = MaterialTheme.typography.labelLarge, color = Palette.Ivory)
-            IconButton({ transport.changeSpeed((percent + 10).coerceAtMost(200) / 100.0) }) { Icon(Icons.Next, "Faster", tint = Palette.Ivory) }
-        }
-        FilterChip(transport.isFollowing, { transport.follow(!transport.isFollowing) }, { Text("Wait for me") })
-        for (v in View.entries) FilterChip(view == v, { onView(v) }, { Text(v.label) })
-        // The hand you practise goes silent, so you play it and the app plays the other one.
-        for (hand in listOf(Hand.LEFT, Hand.RIGHT)) {
-            val on = hand in transport.muted
-            FilterChip(on, { transport.mute(if (on) emptySet() else setOf(hand)) }, { Text(if (hand == Hand.LEFT) "Practise left" else "Practise right") })
-        }
-        FilterChip(
-            transport.loop != null, { transport.changeLoop(if (transport.loop != null) null else fourBars(song.analysis.song, transport.time)) },
-            { Text("Repeat 4 bars") }, leadingIcon = { Icon(Icons.Repeat, null, Modifier.size(18.dp)) },
-        )
+private fun Speed(transport: Transport) {
+    val percent = Math.round(transport.speed * 100).toInt()
+    Row(Modifier.clip(CircleShape).background(Palette.Raised), verticalAlignment = Alignment.CenterVertically) {
+        IconButton({ transport.changeSpeed((percent - 10).coerceAtLeast(20) / 100.0) }) { Icon(Icons.Previous, "Slower", tint = Palette.Ivory) }
+        Text("$percent%", style = MaterialTheme.typography.labelLarge, color = Palette.Ivory)
+        IconButton({ transport.changeSpeed((percent + 10).coerceAtMost(200) / 100.0) }) { Icon(Icons.Next, "Faster", tint = Palette.Ivory) }
     }
 }
+
+/** Everything that can be set about playing this piece, in words and in one place. */
+@Composable
+private fun Options(song: LoadedSong, transport: Transport, view: View, onView: (View) -> Unit, onLook: (() -> Unit)?, onClose: () -> Unit) {
+    BackHandler(onBack = onClose)
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClickLabel = "Close", onClick = onClose))
+        Surface(
+            Modifier.widthIn(max = 640.dp).fillMaxWidth().fillMaxHeight(0.86f),
+            color = Palette.Panel, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        ) {
+            Column {
+                PanelTitle("Options", onClose)
+                LazyColumn(Modifier.testTag("options"), contentPadding = PaddingValues(bottom = 16.dp)) {
+                    item {
+                        Choices("How hard", "The tune and the bass stay. Less in between.", Level.entries, transport.level, { it.label }) {
+                            onClose()
+                            transport.changeLevel(it)
+                        }
+                    }
+                    item { Choices("Show", null, View.entries, view, { it.label }, onView) }
+                    item {
+                        // The hand you practise goes silent, so you play it and the app plays the other one.
+                        Choices("Practise", "The app plays the other hand.", listOf(emptySet(), setOf(Hand.LEFT), setOf(Hand.RIGHT)), transport.muted, {
+                            if (it.isEmpty()) "Both hands" else if (Hand.LEFT in it) "Left hand" else "Right hand"
+                        }) { transport.mute(it) }
+                    }
+                    item {
+                        Heading("Speed", null)
+                        Row(Modifier.padding(horizontal = 20.dp)) { Speed(transport) }
+                        Spacer(Modifier.height(8.dp))
+                    }
+                    item { SwitchLine("Wait for me", "The song stops until you press the right keys", transport.isFollowing) { transport.follow(it) } }
+                    item {
+                        SwitchLine("Repeat 4 bars", "From where the song is now", transport.loop != null) {
+                            transport.changeLoop(if (it) fourBars(song.analysis.song, transport.time) else null)
+                        }
+                    }
+                    item { SwitchLine("Metronome", "Clicks along with the song", transport.isCounting) { transport.count(it) } }
+                    item {
+                        val labels = transport.labels
+                        HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = Palette.Line)
+                        Text("On the falling notes", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge, color = Palette.Ivory)
+                        SwitchLine("Finger numbers", "1 is the thumb, 5 is the little finger", labels.fingers) { transport.changeLabels(labels.copy(fingers = it)) }
+                        Choices("Note names", "Also on the keys", NameStyle.entries, labels.names, { it.label }) { transport.changeLabels(labels.copy(names = it)) }
+                        if (labels.names != NameStyle.NONE) Choices("Black keys", null, Accidentals.entries, labels.accidentals, { it.label }) { transport.changeLabels(labels.copy(accidentals = it)) }
+                    }
+                    item {
+                        HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = Palette.Line)
+                        Text("Your own fingers", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge, color = Palette.Ivory)
+                        Text(
+                            if (song.own.isEmpty()) "Touch a falling note to give it another finger." else "You chose ${count(song.own.size, "finger")}. Touch a falling note to change more.",
+                            Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = Palette.Muted,
+                        )
+                        if (song.own.isNotEmpty()) TextButton({
+                            onClose()
+                            transport.resetFingers()
+                        }, Modifier.padding(horizontal = 8.dp)) { Text("Go back to the best fingers") }
+                    }
+                    if (song.others.isNotEmpty()) item { SwitchLine("Hear the other parts", "The instruments you did not pick, on the piano", transport.hearsOthers) { transport.hearOthers(it) } }
+                    transport.reading?.let { reading ->
+                        item {
+                            HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = Palette.Line)
+                            Text("Does the sheet music look wrong?", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleMedium, color = Palette.Ivory)
+                            Text(
+                                "A MIDI file does not say how it wants to be written, so Manello listens for the beat. You can help. The sound stays the same.",
+                                Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = Palette.Muted,
+                            )
+                            Choices("Beats in a bar", null, listOf(null) + Meter.entries, reading.meter, { it?.label ?: "Automatic" }) {
+                                onClose()
+                                transport.changeReading(reading.copy(meter = it))
+                            }
+                            Choices("Note lengths", null, listOf(0.5, 1.0, 2.0), reading.scale, { if (it < 1) "Shorter" else if (it > 1) "Longer" else "Automatic" }) {
+                                onClose()
+                                transport.changeReading(reading.copy(scale = it))
+                            }
+                        }
+                    }
+                    if (onLook != null) item {
+                        Row(
+                            Modifier.fillMaxWidth().clickable(role = Role.Button) {
+                                onClose()
+                                onLook()
+                            }.heightIn(min = 56.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Photo, null, Modifier.padding(end = 16.dp).size(24.dp), tint = Palette.Gold)
+                            Text("Background and music", style = MaterialTheme.typography.bodyLarge, color = Palette.Gold)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/** The top line of a panel. It stays while the rest scrolls, so that the way out is always there. */
+@Composable
+internal fun PanelTitle(text: String, onClose: () -> Unit) =
+    Row(Modifier.padding(start = 20.dp, end = 8.dp, top = 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(text, Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = Palette.Ivory)
+        IconButton(onClose) { Icon(Icons.Close, "Close", tint = Palette.Ivory) }
+    }
+
+@Composable
+private fun Heading(title: String, detail: String?) = Column(Modifier.padding(start = 20.dp, end = 20.dp, top = 10.dp, bottom = 4.dp)) {
+    Text(title, style = MaterialTheme.typography.titleMedium, color = Palette.Ivory)
+    if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+}
+
+/** A question with a few answers side by side. */
+@Composable
+private fun <T> Choices(title: String, detail: String?, all: List<T>, chosen: T, label: (T) -> String, onPick: (T) -> Unit) {
+    Heading(title, detail)
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (x in all) FilterChip(x == chosen, { if (x != chosen) onPick(x) }, { Text(label(x)) })
+    }
+}
+
+/** Asks which finger plays a note. */
+@Composable
+private fun FingerPicker(song: LoadedSong, note: PlayedNote, index: Int, transport: Transport, onClose: () -> Unit) {
+    val name = NoteLabels(names = transport.labels.names.takeIf { it != NameStyle.NONE } ?: NameStyle.LETTERS, accidentals = transport.labels.accidentals)
+        .name(note.note.pitch, note.note.writtenAlter, song.scene.isFlat(note.note))
+    fun pick(hand: Hand?, finger: Int) {
+        onClose()
+        transport.changeFinger(index, hand, finger)
+    }
+    AlertDialog(
+        onDismissRequest = onClose,
+        containerColor = Palette.Panel,
+        title = { Text("Finger for $name") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState())) {
+                if (!song.analysis.canPlay) Text("Fingers can be changed in pieces that two hands can play. Try an easier version of this one in Options.", color = Palette.Ivory)
+                else {
+                    for (hand in listOf(Hand.RIGHT, Hand.LEFT)) {
+                        Text(if (hand == Hand.LEFT) "Left hand" else "Right hand", Modifier.padding(top = 4.dp, bottom = 6.dp), style = MaterialTheme.typography.labelLarge, color = Palette.Muted)
+                        Row(Modifier.fillMaxWidth().padding(bottom = 10.dp), horizontalArrangement = Arrangement.SpaceBetween) {
+                            // As the fingers lie on the keys, with the thumbs in the middle.
+                            for (f in if (hand == Hand.LEFT) 5 downTo 1 else 1..5) {
+                                val chosen = note.hand == hand && note.finger == f
+                                Surface(
+                                    { if (chosen) onClose() else pick(hand, f) }, Modifier.size(48.dp).describe("${if (hand == Hand.LEFT) "Left" else "Right"} finger $f"),
+                                    shape = CircleShape, color = if (chosen) Palette.of(hand) else Palette.Raised, contentColor = if (chosen) Palette.Ink else Palette.of(hand),
+                                ) { Box(contentAlignment = Alignment.Center) { Text("$f", style = MaterialTheme.typography.titleLarge) } }
+                            }
+                        }
+                    }
+                    Text("The fingers around it change along when they have to.", style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+                }
+            }
+        },
+        confirmButton = { TextButton(onClose) { Text("Close") } },
+        dismissButton = if (index !in song.own) null else {
+            { TextButton({ pick(null, 0) }) { Text("Best finger") } }
+        },
+    )
+}
+
+@Composable
+private fun ResultDialog(result: Result, title: String, transport: Transport) = AlertDialog(
+    onDismissRequest = transport::closeResult,
+    containerColor = Palette.Panel,
+    title = {
+        Column(Modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
+            val stars = if (result.percent >= 97) 3 else if (result.percent >= 88) 2 else if (result.percent >= 70) 1 else 0
+            Row(Modifier.describe("$stars of 3 stars")) {
+                for (i in 1..3) Icon(Icons.Star, null, Modifier.size(if (i == 2) 56.dp else 44.dp), tint = if (i <= stars) Palette.Gold else Palette.Line)
+            }
+            Text("${result.percent}%", style = MaterialTheme.typography.displayMedium, color = Palette.Ivory)
+        }
+    },
+    text = {
+        val before = result.before
+        Text(
+            "You hit ${count(result.right, "right key")} and ${count(result.wrong, "wrong one")} in $title." +
+                if (before == null) "" else if (result.percent > before) " That beats your best, which was $before%." else " Your best is $before%.",
+            color = Palette.Ivory,
+        )
+    },
+    confirmButton = {
+        TextButton({
+            transport.closeResult()
+            transport.seek(0.0)
+        }) { Text("Play again") }
+    },
+    dismissButton = { TextButton(transport::closeResult) { Text("Done") } },
+)
 
 private fun fourBars(song: Song, now: Double): ClosedFloatingPointRange<Double> {
     val first = (song.measureAt(now) - 1).coerceIn(0, song.measures.size - 1)
@@ -388,6 +655,11 @@ private fun Details(song: LoadedSong, transport: Transport, onHandSize: (HandSiz
                     }
                     Text(a.explanation(), style = MaterialTheme.typography.bodyLarge, color = Palette.Ivory)
                     if (a.canPlay) Text("Difficulty: ${a.difficulty.label}", Modifier.padding(top = 10.dp), color = Palette.Muted)
+                    val lighter = Level.entries.getOrNull(transport.level.ordinal + 1)
+                    if (lighter != null && (!a.canPlay || a.difficulty >= Difficulty.HARD)) Button({
+                        onClose()
+                        transport.changeLevel(lighter)
+                    }, Modifier.padding(top = 12.dp)) { Text("Play an easier version") }
                     HorizontalDivider(Modifier.padding(vertical = 16.dp), color = Palette.Line)
                     Text("How far can your hand reach?", style = MaterialTheme.typography.titleMedium, color = Palette.Ivory)
                     Text("Thumb to little finger, on white keys.", color = Palette.Muted, style = MaterialTheme.typography.bodyMedium)

@@ -45,21 +45,11 @@ object Transcriber {
         }
         val times = strikes.map { it[0].from }
         val start = times[0]
-        // How long a quarter note is at every strike.
-        val pace = DoubleArray(times.size) { steady ?: 0.5 }
-        val beats = listen(times, steady, scale, pace)
+        val heard = follow(times, steady, scale)
+        val beats = heard.beats
+        val pace = heard.pace
+        val map = heard.tempo
         val quarter = steady ?: pace.sorted()[pace.size / 2]
-
-        // Seconds for every place in the score, so that playing it back sounds like the player.
-        val tempo = ArrayList<Pair<Double, Double>>()
-        val places = ArrayList<Pair<Double, Double>>()
-        for (i in beats.indices) {
-            val at = times[i] - start
-            if (places.isEmpty() || beats[i] > places.last().first + 1e-6 && at > places.last().second + 0.01) places += beats[i] to at
-        }
-        for (i in 0 until places.size - 1) tempo += places[i].first to (places[i + 1].second - places[i].second) / (places[i + 1].first - places[i].first)
-        tempo += places.last().first to pace.last()
-        val map = TempoMap(tempo)
 
         val fifths = guessKey(sorted)
         val notes = ArrayList<PlayedNote>()
@@ -81,6 +71,25 @@ object Transcriber {
         val total = clean.maxOf { it.note.beat + it.note.beats }
         val measures = MidiReader.measures(total, listOf(Triple(0.0, meter.top, meter.bottom)), listOf(0.0 to fifths))
         return Written(Song(title, clean.map { it.note }, listOf(TRACK), measures, map), clean, quarter)
+    }
+
+    /** Where every strike is written in quarter notes, how long a quarter is there, and the tempo that plays it as it was. */
+    internal class Heard(val beats: List<Double>, val pace: DoubleArray, val tempo: TempoMap)
+
+    /** Finds the beat in the [times] of strikes. */
+    internal fun follow(times: List<Double>, steady: Double?, scale: Double): Heard {
+        val pace = DoubleArray(times.size) { steady ?: 0.5 }
+        val beats = listen(times, steady, scale, pace)
+        // Seconds for every place in the score, so that playing it back sounds like the player.
+        val tempo = ArrayList<Pair<Double, Double>>()
+        val places = ArrayList<Pair<Double, Double>>()
+        for (i in beats.indices) {
+            val at = times[i] - times[0]
+            if (places.isEmpty() || beats[i] > places.last().first + 1e-6 && at > places.last().second + 0.01) places += beats[i] to at
+        }
+        for (i in 0 until places.size - 1) tempo += places[i].first to (places[i + 1].second - places[i].second) / (places[i + 1].first - places[i].first)
+        tempo += places.last().first to pace.last()
+        return Heard(beats, pace, TempoMap(tempo))
     }
 
     /**
@@ -170,6 +179,11 @@ object Transcriber {
         val weight = DoubleArray(12)
         for (k in keys) weight[k.pitch % 12] += minOf(1.5, maxOf(0.12, k.to - k.from))
         val mean = weight.average()
+        val length = Math.sqrt(weight.sumOf { (it - mean) * (it - mean) })
+        if (length < 1e-9) return 0
+        // Music comes home at the end, with its key in the bass.
+        val end = keys.maxOf { it.from }
+        val home = keys.filter { it.from >= end - 0.1 || it.to > end + 0.1 }.minOf { it.pitch } % 12
         var best = 0
         var most = -Double.MAX_VALUE
         for (tonic in 0..11) for ((profile, shift) in listOf(MAJOR to 0, MINOR to 3)) {
@@ -177,7 +191,8 @@ object Transcriber {
             val size = Math.sqrt(profile.sumOf { (it - average) * (it - average) })
             var sum = 0.0
             for (i in 0..11) sum += (weight[(tonic + i) % 12] - mean) * (profile[i] - average)
-            sum /= size
+            sum /= size * length
+            if (tonic == home) sum += 0.1
             // A minor key shares its signature with the major key three keys up.
             val fifths = (Math.floorMod((tonic + shift) * 7 + 5, 12)) - 5
             sum -= abs(fifths) * 1e-3
@@ -194,5 +209,5 @@ object Transcriber {
     private val TRACK = Track(0, "Piano", 0, false, 1)
 
     /** Seconds between the first and the last key of a chord. */
-    private const val TOGETHER = 0.055
+    internal const val TOGETHER = 0.055
 }

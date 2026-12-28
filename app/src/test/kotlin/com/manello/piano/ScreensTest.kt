@@ -20,6 +20,7 @@ import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.test.swipe
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.test.core.app.ApplicationProvider
@@ -29,8 +30,12 @@ import com.manello.core.Engraver
 import com.manello.core.Hand
 import com.manello.core.HandSize
 import com.manello.core.KeyPress
+import com.manello.core.Level
 import com.manello.core.LiveHands
 import com.manello.core.Meter
+import com.manello.core.NameStyle
+import com.manello.core.NoteLabels
+import com.manello.core.Reading
 import com.manello.core.Transcriber
 import com.manello.piano.ui.FreePlay
 import com.manello.piano.ui.FreePlayScreen
@@ -41,11 +46,13 @@ import com.manello.piano.ui.LocalPictures
 import com.manello.piano.ui.LookChoices
 import com.manello.piano.ui.LookPanel
 import com.manello.piano.ui.ManelloTheme
+import com.manello.piano.ui.Result
 import com.manello.piano.ui.SongRow
 import com.manello.piano.ui.SongScreen
 import com.manello.piano.ui.StageScene
 import com.manello.piano.ui.Trail
 import com.manello.piano.ui.Transport
+import com.manello.piano.ui.Trimmer
 import com.manello.piano.ui.Writing
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -83,6 +90,16 @@ class ScreensTest {
         override fun mute(hands: Set<Hand>) { muted = hands }
         override fun press(pitch: Int) = Unit
         override fun lift(pitch: Int) = Unit
+        override var level by mutableStateOf(Level.ORIGINAL)
+        override fun changeLevel(value: Level) { level = value }
+        override var reading by mutableStateOf(Reading())
+        override fun changeReading(value: Reading) { reading = value }
+        override var labels by mutableStateOf(NoteLabels())
+        override fun changeLabels(value: NoteLabels) { labels = value }
+        var changed: Triple<Int, Hand?, Int>? = null
+        override fun changeFinger(index: Int, hand: Hand?, finger: Int) { changed = Triple(index, hand, finger) }
+        override var result by mutableStateOf<Result?>(null)
+        override fun closeResult() { result = null }
     }
 
     /** Read before drawing, so that no picture is still on its way. */
@@ -149,13 +166,66 @@ class ScreensTest {
         val t = show("elise-portrait", "elise", 3.0)
         compose.onNodeWithContentDescription("Play").performClick()
         assertTrue(t.isPlaying)
-        compose.onNodeWithText("Repeat 4 bars").performScrollTo().performClick()
-        assertTrue(t.loop != null)
-        compose.onNodeWithText("Practise left").performScrollTo().performClick()
+        compose.onNodeWithText("Options").performClick()
+        save("options")
+        compose.onNodeWithTag("options").performScrollToNode(hasText("Left hand"))
+        compose.onNodeWithText("Left hand").performClick()
         assertEquals(setOf(Hand.LEFT), t.muted)
+        compose.onNodeWithTag("options").performScrollToNode(hasText("Repeat 4 bars"))
+        compose.onNodeWithText("Repeat 4 bars").performClick()
+        assertTrue(t.loop != null)
+        compose.onNodeWithTag("options").performScrollToNode(hasText("Beats in a bar"))
+        compose.onNodeWithText("3/4").performScrollTo().performClick()
+        assertEquals(Meter.THREE, t.reading.meter)
+        compose.onNodeWithText("Beats in a bar").assertDoesNotExist()
     }
 
-    @Test @Config(qualifiers = LANDSCAPE) fun `song in landscape`() { show("prelude-landscape", "prelude", 7.3) }
+    @Test @Config(qualifiers = LANDSCAPE) fun `song in landscape`() {
+        val t = show("prelude-landscape", "prelude", 7.3)
+        t.labels = NoteLabels(names = NameStyle.LETTERS)
+        compose.onNodeWithContentDescription("Options").performClick()
+        compose.onNodeWithText("Both").performClick()
+        save("options-landscape")
+        compose.onNodeWithContentDescription("Close").performClick()
+        save("prelude-landscape-both")
+    }
+
+    @Test fun `names on the notes`() {
+        val t = show("names-none", "elise", 3.0)
+        compose.onNodeWithText("Options").performClick()
+        compose.onNodeWithTag("options").performScrollToNode(hasText("Your own fingers"))
+        compose.onNodeWithText("ドレミ").performScrollTo().performClick()
+        assertEquals(NameStyle.KANA, t.labels.names)
+        compose.onNodeWithText("Flats ♭").performScrollTo().performClick()
+        save("options-names")
+        compose.onNodeWithContentDescription("Close").performClick()
+        save("names-kana")
+        t.labels = NoteLabels(fingers = false, names = NameStyle.SOLFEGE)
+        save("names-solfege")
+        t.labels = NoteLabels(names = NameStyle.LETTERS)
+        save("names-letters")
+    }
+
+    @Test fun `another finger for a note`() {
+        val t = show("fingers", "ode", 8.9)
+        // The next note of the tune, on its way down.
+        compose.onNodeWithTag("falling").performTouchInput {
+            for (x in 10..18) click(androidx.compose.ui.geometry.Offset(width * x / 20f, height * 0.6f))
+        }
+        compose.onNodeWithContentDescription("Right finger 4").performClick()
+        assertEquals(Hand.RIGHT to 4, t.changed!!.let { it.second to it.third })
+    }
+
+    @Test @Config(qualifiers = SMALL) fun `song on a small phone on its side`() { show("elise-small-landscape", "elise", 3.0) }
+
+    @Test fun `playing along ends with a score`() {
+        val t = show("ode-end", "ode", 30.0)
+        t.result = Result(94, 120, 7, 88)
+        save("result")
+        compose.onNodeWithText("Play again").performClick()
+        assertEquals(0.0, t.time, 0.0)
+        assertEquals(null, t.result)
+    }
 
     @Test @Config(qualifiers = TABLET) fun `song on a tablet`() { show("ode-tablet", "ode", 8.9) }
 
@@ -165,7 +235,9 @@ class ScreensTest {
 
     @Test fun `sheet music only`() {
         show("ode-start", "ode", 0.0)
-        compose.onNodeWithText("Sheet music").performScrollTo().performClick()
+        compose.onNodeWithText("Options").performClick()
+        compose.onNodeWithText("Sheet music").performClick()
+        compose.onNodeWithContentDescription("Close").performClick()
         save("ode-sheet")
     }
 
@@ -220,6 +292,24 @@ class ScreensTest {
         assertEquals(BackgroundMusic.MIX, look.music)
     }
 
+    @Test fun `cutting a song`() {
+        val look = FakeLook()
+        look.music = BackgroundMusic.OWN
+        compose.setContent { App { LookPanel(look) {} } }
+        compose.onNodeWithTag("trim").performScrollTo()
+        save("trim")
+        compose.onNodeWithText("Find the best part").performScrollTo().performClick()
+        assertEquals(30.0, look.trimmer.part!!.let { it.endInclusive - it.start }, 1e-6)
+        compose.onNodeWithText("Whole song").performScrollTo().performClick()
+        assertEquals(null, look.trimmer.part)
+        // Pull the end to the middle.
+        compose.onNodeWithTag("trim").performTouchInput { swipe(centerRight.copy(x = right - 10f), center, 300) }
+        assertEquals(90.0, look.trimmer.part!!.endInclusive, 8.0)
+        compose.onNodeWithContentDescription("Move the start on a little").performClick()
+        assertEquals(0.1, look.trimmer.part!!.start, 1e-6)
+        save("trim-cut")
+    }
+
     private class FakeLook : LookChoices {
         override var picture by mutableStateOf(Pictures.AUTO)
         override var pictureStrength by mutableStateOf(0.5f)
@@ -228,11 +318,20 @@ class ScreensTest {
         override fun pickPicture() = Unit
         override var music by mutableStateOf(BackgroundMusic.OFF)
         override var musicVolume by mutableStateOf(0.5f)
-        override val musicName: String? = null
+        override val musicName: String? = "My favourite song"
         override val pieces = Songs(ApplicationProvider.getApplicationContext<android.content.Context>().assets).sections.flatMap { it.second }
         override fun chooseMusic(id: String) { music = id }
         override fun changeMusicVolume(value: Float) { musicVolume = value }
         override fun pickMusic() = Unit
+        override val trimmer = object : Trimmer {
+            override val length = 180.0
+            override var part by mutableStateOf<ClosedFloatingPointRange<Double>?>(null)
+            override val shape = FloatArray(160) { (0.35 + 0.25 * Math.sin(it / 5.0) + if (it in 70..110) 0.35 else 0.0).toFloat() }
+            override val position = 40.0
+            override val isSounding = false
+            override fun changePart(value: ClosedFloatingPointRange<Double>?) { part = value }
+            override fun seek(second: Double) = Unit
+        }
     }
 
     /** Somebody played the beginning of a piece. */

@@ -18,7 +18,7 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
 
     private class Event(val time: Double, val index: Int, val on: Boolean)
 
-    private class Loaded(val notes: List<PlayedNote>, val events: List<Event>, val duration: Double)
+    private class Loaded(val notes: List<PlayedNote>, val events: List<Event>, val duration: Double, val beats: List<Pair<Double, Boolean>> = emptyList())
 
     private val byPitch: Array<Sample?> = Array(128) { p -> samples.minByOrNull { Math.abs(it.pitch - p) } }
     private val voices = ArrayList<Voice>()
@@ -55,10 +55,21 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
 
     val duration get() = loaded.duration
 
-    fun load(notes: List<PlayedNote>) = commands.add {
-        val events = notes.flatMapIndexed { i, n -> listOf(Event(n.note.start, i, true), Event(n.note.end, i, false)) }
+    /** Clicks on the beats of the song while it plays. */
+    @Volatile var isCounting = false
+
+    /** Seconds since the last of those clicks, and whether it began a bar. */
+    private var clickAge = 1.0
+    private var isFirst = false
+
+    /**
+     * While one of the [pedals] is down, keys that come up ring on, as on a real piano. The [beats]
+     * are for counting along, with true on the first of every bar.
+     */
+    fun load(notes: List<PlayedNote>, pedals: List<ClosedFloatingPointRange<Double>> = emptyList(), beats: List<Pair<Double, Boolean>> = emptyList()) = commands.add {
+        val events = notes.flatMapIndexed { i, n -> listOf(Event(n.note.soundStart, i, true), Event(ringsUntil(n.note.soundEnd, pedals), i, false)) }
             .sortedWith(compareBy({ it.time }, { it.on }))
-        loaded = Loaded(notes, events, notes.maxOfOrNull { it.note.end } ?: 0.0)
+        loaded = Loaded(notes, events, notes.maxOfOrNull { it.note.soundEnd } ?: 0.0, beats)
         isPlaying = false
         silence()
         jump(0.0)
@@ -96,6 +107,12 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
         }
     }
 
+    private fun ringsUntil(end: Double, pedals: List<ClosedFloatingPointRange<Double>>): Double {
+        val i = pedals.binarySearchBy(end) { it.start }.let { if (it >= 0) it else -it - 2 }
+        val pedal = pedals.getOrNull(i) ?: return end
+        return maxOf(end, pedal.endInclusive)
+    }
+
     private fun jump(second: Double) {
         position = second
         val i = loaded.events.binarySearchBy(second) { it.time }
@@ -110,7 +127,8 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
     private fun start(pitch: Int, velocity: Int, key: Int) {
         val s = byPitch[pitch.coerceIn(0, 127)] ?: return
         for (v in voices) if (v.pitch == pitch) v.releasing = true
-        if (voices.size >= MAX_VOICES) voices.removeAt(0)
+        // The faintest string goes first when there are too many.
+        if (voices.size >= MAX_VOICES) voices.minByOrNull { it.gain * it.level * maxOf(0.05, 1 - it.at / it.data.size).toFloat() }?.let(voices::remove)
         val step = Math.pow(2.0, (pitch - s.pitch) / 12.0) * s.rate / sampleRate
         val loudness = (velocity / 127f).let { it * it * 0.75f + 0.08f }
         voices += Voice(pitch, s.data, step, loudness, key)
@@ -146,6 +164,7 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
                 val frames = Math.ceil((target - position) / perFrame).toInt().coerceAtLeast(1)
                 chunk = minOf(chunk, frames)
                 mix(out, done, chunk)
+                if (isCounting) count(out, done, chunk, perFrame)
                 position += chunk * perFrame
             } else {
                 mix(out, done, chunk)
@@ -164,7 +183,22 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
         }
     }
 
+    private fun count(out: FloatArray, from: Int, count: Int, perFrame: Double) {
+        val beats = loaded.beats
+        var next = beats.binarySearchBy(position) { it.first }.let { if (it >= 0) it else -it - 1 }
+        for (i in 0 until count) {
+            if (next < beats.size && beats[next].first < position + (i + 1) * perFrame) {
+                clickAge = 0.0
+                isFirst = beats[next++].second
+            }
+            if (clickAge < 0.05) out[from + i] += tap(clickAge, isFirst)
+            clickAge += 1.0 / sampleRate
+        }
+    }
+
     /** A short wooden tap, higher on the first beat of a bar. */
+    private fun tap(age: Double, isFirst: Boolean) = (Math.sin(2 * Math.PI * (if (isFirst) 1760.0 else 1175.0) * age) * Math.exp(-age * 90) * 0.28).toFloat()
+
     private fun click(out: FloatArray) {
         val wanted = metronome
         if (wanted != ticking) {
@@ -174,10 +208,7 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
         }
         val (every, bar) = wanted ?: return
         for (i in out.indices) {
-            if (tickAt < 0.05) {
-                val pitch = if (tick % bar == 0) 1760.0 else 1175.0
-                out[i] += (Math.sin(2 * Math.PI * pitch * tickAt) * Math.exp(-tickAt * 90) * 0.28).toFloat()
-            }
+            if (tickAt < 0.05) out[i] += tap(tickAt, tick % bar == 0)
             tickAt += 1.0 / sampleRate
             if (tickAt >= every) {
                 tickAt -= every
@@ -219,7 +250,7 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
     }
 
     private companion object {
-        const val MAX_VOICES = 64
+        const val MAX_VOICES = 96
         const val TOUCH = -1000
         const val SCALE = 0.9f / 32768f
         // Keeps the curve continuous where the soft clip begins.

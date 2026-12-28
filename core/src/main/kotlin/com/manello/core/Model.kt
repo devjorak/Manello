@@ -17,8 +17,15 @@ data class Note(
     val writtenFor: Hand? = null,
     /** Sharps (positive) or flats the score writes on this note, when the file says so. */
     val writtenAlter: Int? = null,
+    /**
+     * When this is heard in seconds, if that differs from how it is written. Music that somebody
+     * played keeps its own timing in the ear, whatever the sheet and the fingering make of it.
+     */
+    val sound: ClosedFloatingPointRange<Double>? = null,
 ) {
     val duration get() = end - start
+    val soundStart get() = sound?.start ?: start
+    val soundEnd get() = sound?.endInclusive ?: end
 }
 
 data class Track(
@@ -59,6 +66,12 @@ class TempoMap(changes: List<Pair<Double, Double>>) {
         }
     }
 
+    /** 120 beats a minute from start to end is what files say that know no tempo. */
+    val isUsual get() = beats.size == 1 && secondsPerBeat[0] == 0.5
+
+    /** The same music with every note value [factor] times as long. */
+    fun stretched(factor: Double) = if (factor == 1.0) this else TempoMap(beats.indices.map { beats[it] * factor to secondsPerBeat[it] / factor })
+
     fun toSeconds(beat: Double): Double {
         val i = indexIn(beats, beat)
         return seconds[i] + (beat - beats[i]) * secondsPerBeat[i]
@@ -82,6 +95,10 @@ class Song(
     val tracks: List<Track>,
     val measures: List<Measure>,
     val tempo: TempoMap,
+    /** The lengths of the notes say how keys were held, not how a score would write them. */
+    val isLoose: Boolean = false,
+    /** Seconds in which the right pedal is down. Strings ring on until it comes up. */
+    val pedals: List<ClosedFloatingPointRange<Double>> = emptyList(),
 ) {
     val duration: Double = notes.maxOfOrNull { it.end } ?: 0.0
 
@@ -92,7 +109,15 @@ class Song(
         return (if (i >= 0) i + 1 else -i - 1).coerceAtLeast(1)
     }
 
-    fun withTracks(keep: Set<Int>) = Song(title, notes.filter { it.track in keep }, tracks, measures, tempo)
+    /** When to count, in seconds, with true for the first beat of a bar. */
+    fun beats(): List<Pair<Double, Boolean>> = measures.flatMap { m ->
+        val step = 4.0 / m.denominator * if (m.denominator >= 8 && m.numerator % 3 == 0 && m.numerator > 3) 3 else 1
+        generateSequence(0.0) { it + step }.takeWhile { it < m.beats - 1e-6 }.map { tempo.toSeconds(m.beat + it) to (it == 0.0 && m.beats >= m.numerator * 4.0 / m.denominator - 1e-6) }
+    }
+
+    fun withNotes(changed: List<Note>) = Song(title, changed, tracks, measures, tempo, isLoose, pedals)
+
+    fun withTracks(keep: Set<Int>) = withNotes(notes.filter { it.track in keep })
 
     /**
      * The tracks a pianist would most likely want: the piano ones, or everything

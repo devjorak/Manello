@@ -7,6 +7,7 @@ import android.os.Looper
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
@@ -17,7 +18,12 @@ import com.manello.core.Follower
 import com.manello.core.Hand
 import com.manello.core.HandPose
 import com.manello.core.HandSize
+import com.manello.core.Level
+import com.manello.core.Notation
+import com.manello.core.NoteLabels
 import com.manello.core.PlayedNote
+import com.manello.core.Reading
+import com.manello.core.Simplifier
 import com.manello.core.Song
 import com.manello.core.SongFormatException
 import com.manello.core.SongReader
@@ -25,6 +31,7 @@ import com.manello.piano.ui.FreePlay
 import com.manello.piano.ui.Held
 import com.manello.piano.ui.LoadedSong
 import com.manello.piano.ui.LookChoices
+import com.manello.piano.ui.Result
 import com.manello.piano.ui.SongRow
 import com.manello.piano.ui.StageScene
 import com.manello.piano.ui.Trail
@@ -51,8 +58,10 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     val pictures = Pictures(app)
     val songs = Songs(app.assets, pictures)
     private val audio = AudioEngine(app)
-    private var current: Song? = null
-    private var currentId = ""
+    /** The open song as the file has it. [parts] are the tracks to play. */
+    private class Source(val id: String, val song: Song, val parts: Set<Int>)
+
+    private var current: Source? = null
 
     /** File names often say who wrote a piece. */
     private val fileNames = HashMap<String, String>()
@@ -66,18 +75,22 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     private fun listen(size: HandSize): LivePiano = LivePiano(size, { recorder.add(it) }, { recorder.lifted() })
 
     private var isVisible = false
-    val music = BackgroundMusic(app, songs, library, audio, viewModelScope) { isVisible && screen !is Screen.Playing }
+    private var isTrimming = false
+    val music = BackgroundMusic(app, songs, library, audio, viewModelScope) { isVisible && (screen !is Screen.Playing || library.musicInPieces || isTrimming) }
 
     /** The picture behind the music, and how clearly it shows. */
     var picture by mutableStateOf(library.picture)
         private set
     var pictureStrength by mutableStateOf(library.pictureStrength)
         private set
+    var pianoVolume by mutableStateOf(library.pianoVolume)
+        private set
     private val midi = MidiInput(app, object : MidiInput.Listener {
         override fun onKey(pitch: Int, velocity: Int) {
             // Sound first, straight from the cable.
             if (velocity > 0) audio.player?.press(pitch, velocity) else audio.player?.lift(pitch)
-            main.post { if (velocity > 0) played(pitch, velocity) else live.lift(pitch) }
+            val now = System.nanoTime()
+            main.post { if (velocity > 0) played(pitch, velocity, now) else live.lift(pitch, now) }
         }
 
         override fun onPedal(down: Boolean) {
@@ -122,7 +135,9 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         p.muted = muted
         p.loop = loop
         val open = screen as? Screen.Playing ?: return
-        p.load(open.song.analysis.fingering.notes)
+        p.volume = pianoVolume
+        p.isCounting = isCounting
+        fill(p, open.song)
         p.seek(time)
         if (isPlaying && !isFollowing) {
             settle()
@@ -132,17 +147,40 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
 
     private fun rows() = library.entries().map { SongRow(it.id, it.title, it.fileName, true, pictures.matching(it.title + " " + it.fileName)) }
 
+    private fun fill(player: com.manello.core.Player, song: LoadedSong) {
+        val written = song.analysis.song
+        val others = if (hearsOthers) song.others else emptyList()
+        player.load(song.analysis.fingering.notes + others.map { PlayedNote(it, null, 0, it.end) }, written.pedals, written.beats())
+    }
+
+    /** Pieces to come back to. */
+    var favourites by mutableStateOf(library.favourites)
+        private set
+    var recent by mutableStateOf(library.recent)
+        private set
+
+    private fun row(id: String): SongRow? = yours.firstOrNull { it.id == id } ?: songs.sections.firstNotNullOfOrNull { (_, all) -> all.firstOrNull { it.id == id } }
+    val recentRows get() = recent.mapNotNull(::row).take(8)
+    val favouriteRows get() = favourites.mapNotNull(::row)
+
+    fun favour(id: String, on: Boolean) {
+        favourites = if (on) listOf(id) + (favourites - id) else favourites - id
+        library.favourites = favourites
+    }
+
     // ---- Opening songs ----
 
     fun open(uri: Uri) {
         start("Opening") {
             val (name, bytes) = withContext(Dispatchers.IO) { library.read(uri) }
             val song = withContext(Dispatchers.Default) { SongReader.read(bytes, name) }
-            if (song.tracks.count { it.noteCount > 0 && !it.isDrums } > 2) {
+            val playable = song.tracks.filter { it.noteCount > 0 && !it.isDrums }
+            if (playable.isEmpty()) throw SongFormatException("This file only has drums in it.")
+            if (playable.size > 2) {
                 choice = Choice(song, name, bytes)
                 screen = Screen.Home
             } else {
-                keep(song, name, bytes, song.tracks.map { it.index }.toSet())
+                keep(song, name, bytes, playable.map { it.index }.toSet())
             }
         }
     }
@@ -161,33 +199,155 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         val entry = withContext(Dispatchers.IO) { library.add(song.title, name, tracks, bytes) }
         yours = rows()
         fileNames[entry.id] = name
-        analyze(song.withTracks(tracks), entry.id)
+        analyze(Source(entry.id, song, tracks))
     }
 
     fun open(id: String) {
         val included = songs.title(id)
         if (included != null) {
-            start(included) { analyze(withContext(Dispatchers.Default) { songs.open(id) }, id) }
+            start(included) {
+                val song = withContext(Dispatchers.Default) { songs.open(id) }
+                analyze(Source(id, song, song.tracks.map { it.index }.toSet()))
+            }
             return
         }
         val entry = library.entries().firstOrNull { it.id == id } ?: return
         fileNames[id] = entry.fileName
         start(entry.title) {
-            analyze(withContext(Dispatchers.Default) { SongReader.read(library.bytes(entry), entry.fileName).withTracks(entry.tracks) }, id)
+            analyze(Source(id, withContext(Dispatchers.Default) { SongReader.read(library.bytes(entry), entry.fileName) }, entry.tracks))
         }
     }
 
     fun remove(id: String) {
         library.remove(id)
         yours = rows()
+        favourites = library.favourites
+        recent = library.recent
     }
 
     fun changeHandSize(size: HandSize) {
         library.handSize = size
         live.close()
         live = listen(size)
-        val song = current ?: return
-        start(song.title) { analyze(song, currentId) }
+        again()
+    }
+
+    /** Works the open song out again after a choice, and goes on where it was. */
+    private fun again() {
+        val source = current ?: return
+        val at = if (time > 0) time / maxOf(0.1, (screen as? Screen.Playing)?.song?.analysis?.song?.duration ?: 0.1) else 0.0
+        start(source.song.title) { analyze(source, at) }
+    }
+
+    override var level by mutableStateOf(Level.ORIGINAL)
+        private set
+
+    override fun changeLevel(value: Level) {
+        val source = current ?: return
+        if (value == level) return
+        library.keepLevel(source.id, value)
+        again()
+    }
+
+    override var reading by mutableStateOf<Reading?>(null)
+        private set
+
+    override fun changeReading(value: Reading) {
+        val source = current ?: return
+        if (value == reading) return
+        library.keepReading(source.id, value)
+        again()
+    }
+
+    override var labels by mutableStateOf(library.labels)
+        private set
+
+    override fun changeLabels(value: NoteLabels) {
+        labels = value
+        library.labels = value
+    }
+
+    // ---- Fingers that the user chose ----
+
+    /** What the fingers of the open piece are kept under. It differs for every version of a piece. */
+    private var kind = ""
+    private var changing: Job? = null
+
+    override fun changeFinger(index: Int, hand: Hand?, finger: Int) {
+        val open = (screen as? Screen.Playing)?.song ?: return
+        val own = open.own - index
+        changing?.cancel()
+        changing = viewModelScope.launch {
+            val new = withContext(Dispatchers.Default) { Analyzer.refinger(open.analysis, index, hand, finger, own) { !isActive } }
+            if (screen.let { it !is Screen.Playing || it.song !== open }) return@launch
+            if (new == null) {
+                message = "This finger can't play it" to
+                    "Finger $finger of the ${if (hand == Hand.LEFT) "left" else "right"} hand can't get to this key in time, or can't reach it together with the notes around it. Nothing was changed."
+                return@launch
+            }
+            replace(open, new, if (hand == null) own else own + index)
+        }
+    }
+
+    override fun resetFingers() {
+        val open = (screen as? Screen.Playing)?.song ?: return
+        library.keepOwnFingers(kind, open.analysis.handSize, open.analysis.plan, emptySet())
+        again()
+    }
+
+    /** Shows the same music at the same place with other fingers. */
+    private suspend fun replace(open: LoadedSong, new: com.manello.core.Analysis, own: Set<Int>) {
+        val fresh = withContext(Dispatchers.Default) {
+            library.keepOwnFingers(kind, new.handSize, new.plan, own)
+            show(open.title, new, open.about, open.others, own)
+        }
+        if (screen.let { it !is Screen.Playing || it.song !== open }) return
+        stopPlaying()
+        audio.player?.let {
+            fill(it, fresh)
+            it.seek(time)
+        }
+        screen = Screen.Playing(fresh)
+        if (isFollowing) startFollower(fresh)
+    }
+
+    private fun show(title: String, analysis: com.manello.core.Analysis, about: String, others: List<com.manello.core.Note>, own: Set<Int>): LoadedSong {
+        val notes = analysis.fingering.notes
+        val song = analysis.song
+        return LoadedSong(
+            title, analysis, Engraver.engrave(song, notes),
+            StageScene(notes, song.duration, analysis.handSize, own) { (song.measures.getOrNull(song.measureAt(it.start) - 1)?.fifths ?: 0) < 0 },
+            about, others, own,
+        )
+    }
+
+    override var isCounting by mutableStateOf(false)
+        private set
+
+    override fun count(on: Boolean) {
+        isCounting = on
+        audio.player?.isCounting = on
+    }
+
+    override var hearsOthers by mutableStateOf(false)
+        private set
+
+    override fun hearOthers(on: Boolean) {
+        hearsOthers = on
+        val open = screen as? Screen.Playing ?: return
+        val wasPlaying = isPlaying && !isFollowing
+        audio.player?.let {
+            fill(it, open.song)
+            it.seek(time)
+            settle()
+            if (wasPlaying) it.play()
+        }
+    }
+
+    override val isFavourite get() = current?.id in favourites
+
+    override fun favour(on: Boolean) {
+        current?.let { favour(it.id, on) }
     }
 
     private fun start(title: String, block: suspend () -> Unit) {
@@ -213,26 +373,44 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         screen = Screen.Home
     }
 
-    private suspend fun analyze(song: Song, id: String) {
-        if (song.notes.isEmpty()) throw SongFormatException("The parts you picked have no notes.")
-        screen = Screen.Working(song.title)
-        current = song
-        currentId = id
+    /** Opens [source] at a share [at] of its length. */
+    private suspend fun analyze(source: Source, at: Double = 0.0) {
+        val id = source.id
+        val picked = source.song.withTracks(source.parts)
+        if (picked.notes.isEmpty()) throw SongFormatException("The parts you picked have no notes.")
+        screen = Screen.Working(source.song.title)
+        current = source
         val size = library.handSize
+        val chosen = library.level(id)
+        val wish = library.reading(id)
         val loaded = withContext(Dispatchers.Default) {
-            val known = library.plan(id, size) ?: if (size == HandSize.MEDIUM) songs.plan(id) else null
+            val whole = Notation.tidy(picked, wish)
+            val song = Simplifier.simplify(whole, chosen)
+            val kind = id + (if (chosen == Level.ORIGINAL) "" else "-$chosen") + (if (wish == Reading()) "" else "-${wish.meter}-${wish.scale}")
+            val chosenFingers = library.ownFingers(kind, size)
+            val known = chosenFingers?.first ?: library.plan(kind, size) ?: if (size == HandSize.MEDIUM && chosen == Level.ORIGINAL) songs.plan(id) else null
             val analysis = Analyzer.analyze(song, size, known) { !isActive }
             if (!isActive) throw CancellationException()
-            library.keep(id, size, analysis.plan)
-            val notes = analysis.fingering.notes
-            LoadedSong(
-                song.title, analysis, Engraver.engrave(analysis.song, notes), StageScene(notes, analysis.song.duration, size),
-                about = songs.composer(id) ?: fileNames[id].orEmpty(),
-            )
+            this@AppModel.kind = kind
+            // A newer version of the app may be stricter than the one that kept these.
+            val own = chosenFingers?.second.orEmpty().takeIf { chosenFingers != null && analysis.plan.fingers.contentEquals(chosenFingers.first.fingers) }.orEmpty()
+            if (own.isEmpty()) library.keep(kind, size, analysis.plan)
+            // The silence before the first note may be gone.
+            val moved = picked.notes[0].start - whole.notes[0].soundStart
+            val others = source.song.notes.filter { n -> n.track !in source.parts && source.song.tracks.none { it.index == n.track && it.isDrums } }
+                .map { it.copy(start = it.start - moved, end = it.end - moved, writtenFor = null) }.filter { it.start >= 0 && it.start < song.duration }
+            show(song.title, analysis, songs.composer(id) ?: fileNames[id].orEmpty(), others, own)
         }
-        audio.player?.load(loaded.analysis.fingering.notes)
-        time = 0.0
+        level = chosen
+        reading = wish.takeIf { source.song.isLoose }
+        hearsOthers = false
+        recent = (listOf(id) + (recent - id)).take(12)
+        library.recent = recent
+        audio.player?.let { fill(it, loaded) }
+        time = at * loaded.analysis.song.duration
+        if (time > 0) audio.player?.seek(time)
         isPlaying = false
+        result = null
         muted = emptySet()
         audio.player?.muted = muted
         changeLoop(null)
@@ -309,6 +487,29 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         override fun changeMusicVolume(value: Float) = this@AppModel.music.changeVolume(value)
         override fun pickMusic() {
             picking = Picking.MUSIC
+        }
+
+        override var musicInPieces by mutableStateOf(library.musicInPieces)
+            private set
+
+        override fun playMusicInPieces(on: Boolean) {
+            musicInPieces = on
+            library.musicInPieces = on
+            this@AppModel.music.refresh()
+        }
+
+        override val pianoVolume get() = this@AppModel.pianoVolume
+        override fun changePianoVolume(value: Float) {
+            this@AppModel.pianoVolume = value
+            library.pianoVolume = value
+            audio.player?.volume = value
+        }
+
+        override val trimmer get() = this@AppModel.music
+        override fun trimming(on: Boolean) {
+            isTrimming = on
+            if (on) stopPlaying()
+            this@AppModel.music.refresh()
         }
     }
 
@@ -421,6 +622,8 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     private fun startFollower(song: LoadedSong) {
         val yours = muted.ifEmpty { Hand.entries.toSet() }
         hush()
+        right = 0
+        wrong = 0
         follower = Follower(song.analysis.fingering.notes, yours).also {
             it.seek(time)
             wanted = it.wanted
@@ -449,19 +652,48 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         if (again != null && f.time >= again.endInclusive - 0.04) seek(again.start)
         else if (f.isFinished && f.time >= end) {
             hush()
+            if (isPlaying) finish(f)
             isPlaying = false
         }
     }
 
+    /** Keys hit and missed since the player began. */
+    override var right by mutableIntStateOf(0)
+        private set
+    override var wrong by mutableIntStateOf(0)
+        private set
+    override var result by mutableStateOf<Result?>(null)
+        private set
+
+    override fun closeResult() {
+        result = null
+    }
+
+    /** Says how it went, but only to somebody who played most of the piece. */
+    private fun finish(f: Follower) {
+        val id = current?.id ?: return
+        if (right >= f.keys * 0.8 && loop == null) {
+            val percent = Math.round(100.0 * right / maxOf(1, f.keys + wrong)).toInt().coerceAtMost(100)
+            val before = library.best(id, level)
+            if (percent > (before ?: -1)) library.keepBest(id, level, percent)
+            result = Result(percent, right, wrong, before)
+        }
+        right = 0
+        wrong = 0
+    }
+
     /** A key went down, on the piano or on the screen. */
-    private fun played(pitch: Int, velocity: Int) {
-        live.press(pitch, velocity)
+    private fun played(pitch: Int, velocity: Int, nano: Long = System.nanoTime()) {
+        live.press(pitch, velocity, nano)
         val f = follower ?: return
         if (!isFollowing || screen !is Screen.Playing) return
         if (f.isFinished) f.seek(loop?.start ?: 0.0)
+        result = null
         // Playing is the best way to say "go".
         isPlaying = true
-        isAstray = !f.press(pitch)
+        val isRight = f.press(pitch)
+        if (isRight) right++ else wrong++
+        isAstray = !isRight
         wanted = f.wanted
     }
 

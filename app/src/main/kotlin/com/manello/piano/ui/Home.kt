@@ -27,6 +27,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -69,6 +70,10 @@ fun HomeScreen(
     onLook: () -> Unit = {},
     /** The picture behind the title. */
     hero: String? = "candles",
+    recent: List<SongRow> = emptyList(),
+    favourites: List<SongRow> = emptyList(),
+    /** Looks for a song that is not here on the web. */
+    onFind: (String) -> Unit = {},
 ) {
     var deleting by remember { mutableStateOf<SongRow?>(null) }
     var search by rememberSaveable { mutableStateOf("") }
@@ -91,6 +96,10 @@ fun HomeScreen(
             }
             if (search.isBlank()) {
                 item { Composers(sections.flatMap { it.second }, side) { search = it } }
+                for ((name, songs) in listOf("Continue" to recent, "Favourites" to favourites)) if (songs.isNotEmpty()) {
+                    item(key = name) { SectionTitle(name, side) }
+                    item(key = "$name songs") { Cards(songs, side, onOpen, null) }
+                }
                 if (yours.isNotEmpty()) {
                     item { SectionTitle("Your music", side) }
                     item { Cards(yours, side, onOpen) { deleting = it } }
@@ -105,10 +114,10 @@ fun HomeScreen(
                 items(mine, key = { "yours ${it.id}" }) { SongLine(it, side, onOpen) { deleting = it } }
                 items(shown, key = { it.id }) { SongLine(it, side, onOpen, null) }
                 if (mine.isEmpty() && shown.isEmpty()) item {
-                    Text(
-                        "No song with that name here. You can open a MIDI or sheet music file of it above.",
-                        Modifier.padding(horizontal = side, vertical = 16.dp), color = Palette.Muted,
-                    )
+                    Column(Modifier.padding(horizontal = side, vertical = 16.dp)) {
+                        Text("Not in the app, but you can play it all the same: find a MIDI or MusicXML file of it, then open it here.", color = Palette.Muted)
+                        Button({ onFind(search.trim()) }, Modifier.padding(top = 12.dp)) { Text("Find a MIDI file on the web", maxLines = 1) }
+                    }
                 }
             }
             item {
@@ -144,7 +153,7 @@ private fun Hero(picture: String?, height: Dp, top: Dp, side: Dp, onOpenFile: ()
             ),
         )
         IconButton(onLook, Modifier.align(Alignment.TopEnd).padding(top = top + 8.dp, end = 12.dp).background(Palette.Night.copy(alpha = 0.5f), CircleShape)) {
-            Icon(Icons.Look, "Background and music", tint = Palette.Ivory)
+            Icon(Icons.Photo, "Background and music", tint = Palette.Ivory)
         }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = side)) {
             Text("Manello", style = MaterialTheme.typography.displayMedium, color = Palette.Ivory)

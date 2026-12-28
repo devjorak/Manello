@@ -103,6 +103,15 @@ private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provid
             onAbout = { model.say("About Manello", context.assets.open("credits.txt").bufferedReader().use { it.readText() } + "\n" + model.pictures.credits() + "\n\n" + model.songs.credits()) },
             onLook = { isLooking = true },
             hero = model.pictures.behind(model.picture, "Manello").takeIf { model.picture != Pictures.AUTO } ?: "candles",
+            recent = model.recentRows, favourites = model.favouriteRows,
+            onFind = { name ->
+                val web = Uri.parse("https://www.google.com/search?q=" + Uri.encode("$name piano MIDI file"))
+                try {
+                    context.startActivity(Intent(Intent.ACTION_VIEW, web))
+                } catch (none: android.content.ActivityNotFoundException) {
+                    model.say("No browser", "This device has no app that opens web pages.")
+                }
+            },
         ) }
         AppModel.Screen.FreePlay -> {
             KeepScreenOn()

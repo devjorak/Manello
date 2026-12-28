@@ -103,6 +103,30 @@ object Analyzer {
         return judge(song, size, fingering, rolled, Plan(eased, tried, fingering.codes()), isCancelled)
     }
 
+    /**
+     * Gives note number [index] of [old] another finger, 1 to 5 of [hand], or the best one again when
+     * [hand] is null. The notes around it adapt, except the ones in [own], which the user chose before.
+     * Returns null when no hand can do that.
+     */
+    fun refinger(old: Analysis, index: Int, hand: Hand?, finger: Int, own: Set<Int>, isCancelled: () -> Boolean = { false }): Analysis? {
+        val song = old.song
+        val at = song.notes[index].start
+        val codes = old.fingering.codes()
+        // As little as possible changes. Only when that does not work, more of the piece may move.
+        for (around in doubleArrayOf(0.0, 1.0, 3.0, 10.0)) {
+            val decided = IntArray(codes.size) { i -> if (Math.abs(song.notes[i].start - at) <= around && i !in own) 0 else codes[i] }
+            decided[index] = if (hand == null) 0 else finger + if (hand == Hand.RIGHT) 10 else 20
+            // The same key twice at once has one finger.
+            for (i in codes.indices) if (song.notes[i].pitch == song.notes[index].pitch && Math.abs(song.notes[i].start - at) < 0.015) decided[i] = decided[index]
+            if (hand == null && around == 0.0) continue
+            val fingering = FingeringSolver(song, old.handSize, isCancelled = isCancelled, decided = decided).solve()
+            if (isCancelled()) return null
+            if (fingering.problems.isNotEmpty() || Referee.check(song, fingering, old.handSize, 1.0).isNotEmpty()) continue
+            return judge(song, old.handSize, fingering, old.rolledChords, Plan(old.plan.eased, old.plan.rolled, fingering.codes()), isCancelled)
+        }
+        return null
+    }
+
     private fun Fingering.codes() = IntArray(notes.size) { i -> notes[i].let { if (it.hand == null) 0 else it.finger + if (it.hand == Hand.RIGHT) 10 else 20 } }
 
     private fun replay(written: Song, size: HandSize, plan: Plan, isCancelled: () -> Boolean): Analysis? {
@@ -177,7 +201,7 @@ object Analyzer {
             }
         }
         if (moved.isEmpty()) return this
-        return Song(title, notes.map { moved[it] ?: it }.sortedWith(noteOrder), tracks, measures, tempo)
+        return withNotes(notes.map { moved[it] ?: it }.sortedWith(noteOrder))
     }
 
     /** Written notes closer together than this are an ornament when a longer note follows. */
@@ -204,7 +228,7 @@ object Analyzer {
             }
             i = j
         }
-        return Song(title, out.sortedWith(noteOrder), tracks, measures, tempo)
+        return withNotes(out.sortedWith(noteOrder))
     }
 
     /** A roll lets the hand swing a little past its span. It doesn't let it leap to another place. */

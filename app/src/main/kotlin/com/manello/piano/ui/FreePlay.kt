@@ -142,7 +142,7 @@ fun FreePlayScreen(
                             Text(if (isWide) "Write sheet music" else "Write", style = MaterialTheme.typography.labelLarge)
                         }
                     }
-                    IconButton(onLook) { Icon(Icons.Look, "Background and music", tint = Palette.Ivory) }
+                    IconButton(onLook) { Icon(Icons.Photo, "Background and music", tint = Palette.Ivory) }
                 }
                 if (writing.isOn) {
                     val sheet = writing.sheet
@@ -167,7 +167,7 @@ fun FreePlayScreen(
                     empty, { play.time }, {}, play::press, play::lift, Modifier.weight(1f).fillMaxWidth(),
                     hands = play::hands, held = { play.held }, trails = { play.trails },
                     window = if (piano != null) play::window else { _ -> first * Keyboard.WHITE_WIDTH to whites * Keyboard.WHITE_WIDTH },
-                    isPlaying = true, picture = picture, pictureStrength = pictureStrength,
+                    hasBigKeys = true, picture = picture, pictureStrength = pictureStrength,
                 )
             }
         }

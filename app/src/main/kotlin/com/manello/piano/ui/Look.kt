@@ -21,14 +21,16 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
@@ -59,6 +61,17 @@ interface LookChoices {
     fun chooseMusic(id: String)
     fun changeMusicVolume(value: Float)
     fun pickMusic()
+
+    /** Cuts the chosen song. */
+    val trimmer: Trimmer? get() = null
+
+    /** Lets the song be heard while it is cut, also over an open piece. */
+    fun trimming(on: Boolean) = Unit
+
+    val musicInPieces: Boolean get() = false
+    fun playMusicInPieces(on: Boolean) = Unit
+    val pianoVolume: Float get() = 1f
+    fun changePianoVolume(value: Float) = Unit
 }
 
 @Composable
@@ -70,41 +83,42 @@ fun LookPanel(choices: LookChoices, onClose: () -> Unit) {
             Modifier.widthIn(max = 640.dp).fillMaxWidth().fillMaxHeight(0.88f),
             color = Palette.Panel, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         ) {
-            LazyColumn(contentPadding = PaddingValues(vertical = 16.dp)) {
-                item {
-                    Row(Modifier.padding(start = 20.dp, end = 8.dp), verticalAlignment = Alignment.CenterVertically) {
-                        Text("Background picture", Modifier.weight(1f), style = MaterialTheme.typography.titleLarge, color = Palette.Ivory)
-                        IconButton(onClose) { Icon(Icons.Close, "Close", tint = Palette.Ivory) }
+            Column {
+                PanelTitle("Background picture", onClose)
+                LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+                    item { PictureRow(choices) }
+                    item {
+                        LabelledSlider("Dim", "Clear", choices.pictureStrength, choices::changePictureStrength, "How clearly the picture shows")
+                        HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), color = Palette.Line)
+                        Text("Background music", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge, color = Palette.Ivory)
+                        Text(
+                            "Plays on the home screen and while you play freely.",
+                            Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = Palette.Muted,
+                        )
+                        if (choices.music != BackgroundMusic.OFF) {
+                            Volume("Music", choices.musicVolume, choices::changeMusicVolume, "Volume of the background music")
+                            Volume("Piano", choices.pianoVolume, choices::changePianoVolume, "Volume of the piano")
+                            SwitchLine("Keep it on while a piece is open", null, choices.musicInPieces, choices::playMusicInPieces)
+                        }
                     }
-                }
-                item { PictureRow(choices) }
-                item {
-                    LabelledSlider("Dim", "Clear", choices.pictureStrength, choices::changePictureStrength, "How clearly the picture shows")
-                    HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), color = Palette.Line)
-                    Text("Background music", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge, color = Palette.Ivory)
-                    Text(
-                        "Plays on the home screen and while you play freely. It pauses when you open a piece.",
-                        Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = Palette.Muted,
-                    )
-                    if (choices.music != BackgroundMusic.OFF) {
-                        LabelledSlider("Quiet", "Loud", choices.musicVolume, choices::changeMusicVolume, "Volume of the background music")
+                    val trimmer = choices.trimmer
+                    if (trimmer != null && choices.music != BackgroundMusic.OFF && choices.music != BackgroundMusic.MIX) item(key = "trim") { TrimCard(trimmer, choices::trimming) }
+                    item { MusicLine("Off", null, choices.music == BackgroundMusic.OFF) { choices.chooseMusic(BackgroundMusic.OFF) } }
+                    item { MusicLine("Calm mix", "A different calm piece every time", choices.music == BackgroundMusic.MIX) { choices.chooseMusic(BackgroundMusic.MIX) } }
+                    choices.musicName?.let { name ->
+                        item { MusicLine(name, "Your file", choices.music == BackgroundMusic.OWN) { choices.chooseMusic(BackgroundMusic.OWN) } }
                     }
-                }
-                item { MusicLine("Off", null, choices.music == BackgroundMusic.OFF) { choices.chooseMusic(BackgroundMusic.OFF) } }
-                item { MusicLine("Calm mix", "A different calm piece every time", choices.music == BackgroundMusic.MIX) { choices.chooseMusic(BackgroundMusic.MIX) } }
-                choices.musicName?.let { name ->
-                    item { MusicLine(name, "Your file", choices.music == BackgroundMusic.OWN) { choices.chooseMusic(BackgroundMusic.OWN) } }
-                }
-                item {
-                    Row(
-                        Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = choices::pickMusic).heightIn(min = 56.dp).padding(horizontal = 20.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Icon(Icons.Open, null, Modifier.padding(start = 12.dp, end = 24.dp).size(24.dp), tint = Palette.Gold)
-                        Text("Pick a song from this device", color = Palette.Gold, style = MaterialTheme.typography.bodyLarge)
+                    item {
+                        Row(
+                            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = choices::pickMusic).heightIn(min = 56.dp).padding(horizontal = 20.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
+                            Icon(Icons.Open, null, Modifier.padding(start = 12.dp, end = 24.dp).size(24.dp), tint = Palette.Gold)
+                            Text("Pick a song from this device", color = Palette.Gold, style = MaterialTheme.typography.bodyLarge)
+                        }
                     }
+                    items(choices.pieces, key = { it.id }) { p -> MusicLine(p.title, p.subtitle, choices.music == p.id) { choices.chooseMusic(p.id) } }
                 }
-                items(choices.pieces, key = { it.id }) { p -> MusicLine(p.title, p.subtitle, choices.music == p.id) { choices.chooseMusic(p.id) } }
             }
         }
     }
@@ -142,6 +156,33 @@ private fun LabelledSlider(low: String, high: String, value: Float, onChange: (F
         Text(low, style = MaterialTheme.typography.labelMedium, color = Palette.Muted)
         Slider(value, onChange, Modifier.weight(1f).padding(horizontal = 12.dp).describe(what), colors = sliderColors())
         Text(high, style = MaterialTheme.typography.labelMedium, color = Palette.Muted)
+    }
+}
+
+/** A volume from silent to full, with the number beside it. */
+@Composable
+private fun Volume(name: String, value: Float, onChange: (Float) -> Unit, what: String) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(name, Modifier.width(52.dp), style = MaterialTheme.typography.labelLarge, color = Palette.Ivory)
+        Slider(value, onChange, Modifier.weight(1f).padding(horizontal = 12.dp).describe(what), colors = sliderColors())
+        Text("${Math.round(value * 100)}%", Modifier.width(44.dp), style = MaterialTheme.typography.labelLarge, color = Palette.Muted, textAlign = TextAlign.End)
+    }
+}
+
+@Composable
+internal fun SwitchLine(title: String, detail: String?, on: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().toggleable(on, role = Role.Switch, onValueChange = onChange).heightIn(min = 56.dp).padding(horizontal = 20.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f).padding(vertical = 6.dp, horizontal = 0.dp)) {
+            Text(title, style = MaterialTheme.typography.bodyLarge, color = Palette.Ivory)
+            if (detail != null) Text(detail, style = MaterialTheme.typography.bodySmall, color = Palette.Muted)
+        }
+        Switch(
+            on, null, Modifier.padding(start = 12.dp),
+            colors = SwitchDefaults.colors(checkedTrackColor = Palette.Gold, checkedThumbColor = Palette.Ink, uncheckedThumbColor = Palette.Muted, uncheckedTrackColor = Palette.Raised, uncheckedBorderColor = Palette.Muted),
+        )
     }
 }
 

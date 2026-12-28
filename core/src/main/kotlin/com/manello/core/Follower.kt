@@ -17,6 +17,9 @@ class Follower(notes: List<PlayedNote>, private val yours: Set<Hand>) {
     private val stray = ArrayDeque<Int>()
     private var nextOther = 0
 
+    /** How many keys there are to play from start to end. */
+    val keys get() = steps.sumOf { it.keys.size }
+
     var time = 0.0
         private set
 
