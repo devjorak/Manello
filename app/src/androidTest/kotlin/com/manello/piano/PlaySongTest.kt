@@ -5,9 +5,8 @@ import android.net.Uri
 import android.util.Log
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
-import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -231,7 +230,7 @@ class PlaySongTest {
         picture("home")
         compose.mainClock.autoAdvance = true
         compose.onNodeWithContentDescription("Background and music").performClick()
-        compose.onNode(hasScrollToNodeAction() and hasAnyDescendant(hasText("My photo")) and !hasAnyDescendant(hasText("Off"))).performScrollToNode(hasText("Candlelight"))
+        compose.onNodeWithTag("pictures").performScrollToNode(hasText("Candlelight"))
         compose.onNodeWithText("Candlelight").performClick()
         assertEquals("candles", model.picture)
         picture("look")
