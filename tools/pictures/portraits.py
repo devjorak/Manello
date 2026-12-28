@@ -8,7 +8,7 @@ Needs Pillow.
 import pathlib
 import sys
 
-from PIL import Image
+from PIL import Image, ImageStat
 
 HERE = pathlib.Path(__file__).parent
 ASSETS = HERE.parent.parent / "app/src/main/assets/pictures"
@@ -26,6 +26,11 @@ for id, name, match, artist, year, _, face in rows:
     picture.thumbnail((WIDTH, 10_000), Image.LANCZOS)
     # Faces are near the top, so tall pictures lose some of the bottom.
     picture = picture.crop((0, 0, picture.width, min(picture.height, picture.width * HEIGHT // WIDTH)))
+    # Drawings on white paper would outshine the notes, so they get the tone of old paper in lamplight.
+    light = ImageStat.Stat(picture.convert("L")).mean[0]
+    if light > 140:
+        tone = [90 / light * warmth for warmth in (1.18, 1.0, 0.78)]
+        picture = picture.point([min(255, round(v * t)) for t in tone for v in range(256)])
     picture.save(ASSETS / f"{id}.jpg", quality=80, optimize=True, progressive=True)
     index.append("\t".join([id, name, match, f"{artist}, {year}, public domain, Wikimedia Commons", face]))
 (ASSETS / "index.tsv").write_text("\n".join(index) + "\n", encoding="utf-8")
