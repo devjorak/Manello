@@ -55,6 +55,27 @@ class PlaySongTest {
         compose.runOnUiThread { model.remove(model.yours.first().id) }
     }
 
+    /** Android has its own XML parser, so this can fail here while it passes on a computer. */
+    @Test fun sheetMusicOpens() {
+        val file = File(compose.activity.cacheDir, "sheet.musicxml")
+        file.writeText(
+            """<?xml version="1.0" encoding="UTF-8" standalone="no"?>
+            <!DOCTYPE score-partwise PUBLIC "-//Recordare//DTD MusicXML 4.0 Partwise//EN" "http://www.musicxml.org/dtds/partwise.dtd">
+            <score-partwise version="4.0"><work><work-title>Sheet &amp; song</work-title></work>
+            <part-list><score-part id="P1"><part-name>Piano</part-name></score-part></part-list>
+            <part id="P1"><measure number="1"><attributes><divisions>1</divisions><time><beats>4</beats><beat-type>4</beat-type></time><staves>2</staves></attributes>
+            <note><pitch><step>F</step><alter>1</alter><octave>4</octave></pitch><duration>4</duration><staff>1</staff></note>
+            <backup><duration>4</duration></backup>
+            <note><pitch><step>D</step><octave>3</octave></pitch><duration>4</duration><staff>2</staff></note></measure></part></score-partwise>""",
+        )
+        compose.runOnUiThread { model.open(Uri.fromFile(file)) }
+        compose.waitUntilAtLeastOneExists(hasText("Sheet & song"), 30_000)
+        compose.waitUntilAtLeastOneExists(hasText("Possible"), 30_000)
+        val notes = (model.screen as AppModel.Screen.Playing).song.analysis.song.notes
+        assertEquals(listOf(50, 66), notes.map { it.pitch }.sorted())
+        compose.runOnUiThread { model.remove(model.yours.first().id) }
+    }
+
     @Test fun brokenFileShowsAMessage() {
         val file = File(compose.activity.cacheDir, "broken.mid").apply { writeText("not music") }
         compose.runOnUiThread { model.open(Uri.fromFile(file)) }
