@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.shape.CircleShape
@@ -79,14 +80,15 @@ internal fun HandPreview(look: HandLook, modifier: Modifier) {
 /** Everything about the hands: which ones, their colours, and how they shine. */
 @Composable
 internal fun HandChoices(look: HandLook, onChange: (HandLook) -> Unit) = Column {
-    LazyRow(Modifier.testTag("hand styles"), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+    // Opens with the chosen hand in view.
+    LazyRow(Modifier.testTag("hand styles"), rememberLazyListState(maxOf(0, look.style.ordinal - 1)), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
         items(HandStyle.entries, key = { it.name }) { style -> StyleTile(style, look.style == style) { if (look.style != style) onChange(look.with(style)) } }
     }
     val natural = look.finish != Finish.GALAXY && look.finish != Finish.RAINBOW
     if (natural) Swatches(colourName(look.style), look.style.colours, look.colour) { onChange(look.copy(colour = it)) }
     if (natural && look.style.extras.isNotEmpty()) Swatches(look.style.extraName, look.style.extras, look.extra) { onChange(look.copy(extra = it)) }
     Label("Finish")
-    LazyRow(Modifier.testTag("finishes"), contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    LazyRow(Modifier.testTag("finishes"), rememberLazyListState(maxOf(0, look.finish.ordinal - 1)), contentPadding = PaddingValues(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         items(Finish.entries, key = { it.name }) { f -> FilterChip(look.finish == f, { onChange(look.copy(finish = f)) }, { Text(f.title) }) }
     }
 }

@@ -301,8 +301,11 @@ class PlaySongTest {
         compose.onNodeWithContentDescription("Hands, picture and music").performClick()
         // The hands in the preview never rest.
         compose.mainClock.autoAdvance = false
+        // Loading the sounds keeps a slow computer busy.
+        assertTrue("no piano sounds", runUntil(60) { model.isReady })
         for (style in HandStyle.entries) {
             compose.runOnUiThread { model.look.changeHands(HandLook(style, 0)) }
+            runUntil(2) { false }
             picture("hands-${style.name.lowercase()}")
         }
         compose.runOnUiThread { model.look.changeHands(HandLook(HandStyle.GLAM, 3, 2, Finish.GALAXY)) }
