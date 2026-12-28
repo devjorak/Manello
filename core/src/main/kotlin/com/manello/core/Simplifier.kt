@@ -8,6 +8,8 @@ enum class Level(val label: String) { ORIGINAL("Original"), EASIER("Easier"), EA
  * stays below, and what is between them goes first. Quick notes give way to the ones on the beat.
  */
 object Simplifier {
+    private val KEPT = setOf(Sort.LOUDNESS, Sort.LOUDER, Sort.SOFTER, Sort.PEDAL, Sort.WORDS)
+
     fun simplify(song: Song, level: Level): Song {
         if (level == Level.ORIGINAL || song.notes.isEmpty()) return song
         val hands = split(song.notes)
@@ -22,7 +24,10 @@ object Simplifier {
             val pitch = if (level == Level.EASY && n.pitch < 36) n.pitch + 12 else n.pitch
             n.copy(pitch = pitch, writtenFor = Hand.LEFT)
         }
-        return song.withNotes(notes.distinctBy { it.start to it.pitch }.sortedWith(noteOrder))
+        // The slurs, voices and clefs of the full score don't fit what is left of it.
+        val marks = song.marks.filter { it.sort in KEPT }
+        val lighter = notes.distinctBy { it.start to it.pitch }.map { it.copy(voice = 0) }.sortedWith(noteOrder)
+        return Song(song.title, lighter, song.tracks, song.measures, song.tempo, song.isLoose, song.pedals, marks)
     }
 
     /** Which hand a note belongs to: what the file says, or whether it is nearer to the tune or to the bass around it. */

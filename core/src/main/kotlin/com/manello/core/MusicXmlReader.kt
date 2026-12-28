@@ -104,8 +104,11 @@ object MusicXmlReader {
     /** A note inside one printed bar, before repeats are written out. */
     private class Printed(
         val pitch: Int, val at: Double, val beats: Double, val velocity: Int, val source: Int,
-        val staff: Int, val tieStart: Boolean, val tieStop: Boolean, val rollIndex: Int, val graceIndex: Int, val alter: Int,
+        val staff: Int, val tieStart: Boolean, val tieStop: Boolean, val rollIndex: Int, val graceIndex: Int, val alter: Int, val voice: Int,
     )
+
+    /** A printed mark, before repeats are written out. It can end in a later bar. */
+    private class PrintedMark(val sort: Sort, val source: Int, val staff: Int, val at: Double, val voice: Int, val text: String, var endBar: Int, var endAt: Double)
 
     private class Bar {
         var beats = 0.0
@@ -114,6 +117,7 @@ object MusicXmlReader {
         var fifths = 0
         val notes = ArrayList<Printed>()
         val tempos = ArrayList<Pair<Double, Double>>()
+        val marks = ArrayList<PrintedMark>()
         var repeatStart = false
         var repeatEnd = 0
         var endings: Set<Int>? = null
@@ -149,6 +153,7 @@ object MusicXmlReader {
             var fifths = 0
             var velocity = 80
             var count = 0
+            val open = HashMap<String, PrintedMark>()
             for ((i, measure) in part.all("measure").withIndex()) {
                 val bar = bars.getOrNull(i) ?: Bar().also { bars += it }
                 var at = 0.0
@@ -156,6 +161,69 @@ object MusicXmlReader {
                 var chordAt = 0.0
                 var chordSize = 0
                 var graces = 0
+
+                fun mark(sort: Sort, staff: Int, where: Double, voice: Int = 0, text: String = "") =
+                    PrintedMark(sort, source, staff, where, voice, text, i, where).also { bar.marks += it }
+
+                /** Marks with a length begin at one place and end at another. */
+                fun begin(key: String, sort: Sort, staff: Int, where: Double, voice: Int = 0, text: String = "") {
+                    open[key] = mark(sort, staff, where, voice, text)
+                }
+
+                fun finish(key: String, where: Double) {
+                    val m = open.remove(key) ?: return
+                    m.endBar = i
+                    m.endAt = where
+                }
+
+                fun direction(e: Element) {
+                    val staff = e.text("staff")?.toIntOrNull() ?: 1
+                    for (kind in e.all("direction-type").flatMap { it.children() }) {
+                        val type = kind.getAttribute("type")
+                        val number = kind.getAttribute("number")
+                        when (kind.tagName) {
+                            "dynamics" -> for (d in kind.children()) {
+                                mark(Sort.LOUDNESS, staff, at, text = d.tagName)
+                                if (e.one("sound")?.hasAttribute("dynamics") != true) LOUDNESS[d.tagName]?.let { velocity = it }
+                            }
+                            "wedge" -> when (type) {
+                                "crescendo" -> begin("wedge$number", Sort.LOUDER, staff, at)
+                                "diminuendo" -> begin("wedge$number", Sort.SOFTER, staff, at)
+                                "stop" -> finish("wedge$number", at)
+                            }
+                            "octave-shift" -> {
+                                val isWide = kind.getAttribute("size") == "15"
+                                when (type) {
+                                    "down" -> begin("octave$number", Sort.OCTAVE, staff, at, text = if (isWide) "15ma" else "8va")
+                                    "up" -> begin("octave$number", Sort.OCTAVE, staff, at, text = if (isWide) "15mb" else "8vb")
+                                    "stop" -> finish("octave$number", at)
+                                }
+                            }
+                            "pedal" -> {
+                                if (type == "stop" || type == "change") finish("pedal", at)
+                                if (type == "start" || type == "change") begin("pedal", Sort.PEDAL, 2, at)
+                            }
+                            "words" -> kind.textContent.trim().replace(Regex("\\s+"), " ").let { if (it.length in 2..60) mark(Sort.WORDS, staff, at, text = it) }
+                        }
+                    }
+                }
+
+                fun notations(note: Element, where: Double, staff: Int, voice: Int) {
+                    for (n in note.all("notations").flatMap { it.children() }) when (n.tagName) {
+                        "slur" -> {
+                            val key = "slur" + n.getAttribute("number").ifEmpty { "1" }
+                            // One can end on the note where the next begins, in either order.
+                            if (n.getAttribute("type") == "stop") finish(key, where)
+                            if (n.getAttribute("type") == "start") begin(key, Sort.SLUR, staff, where, voice)
+                        }
+                        "articulations", "ornaments" -> for (a in n.children()) {
+                            for (sort in SIGNS[a.tagName].orEmpty()) mark(sort, staff, where, voice)
+                        }
+                        "fermata" -> mark(Sort.FERMATA, staff, where, voice)
+                        "arpeggiate" -> if (bar.marks.none { it.sort == Sort.ROLL && it.at == where && it.staff == staff && it.voice == voice }) mark(Sort.ROLL, staff, where, voice)
+                    }
+                }
+
                 for (e in measure.children()) when (e.tagName) {
                     "attributes" -> {
                         e.text("divisions")?.toDoubleOrNull()?.let { if (it > 0) divisions = it }
@@ -168,6 +236,10 @@ object MusicXmlReader {
                                 denominator = bottom
                             }
                         }
+                        for (c in e.all("clef")) {
+                            val sign = c.text("sign")
+                            if (sign == "G" || sign == "F") mark(Sort.CLEF, c.getAttribute("number").toIntOrNull() ?: 1, at, text = if (sign == "F") "bass" else "treble")
+                        }
                         if ((e.text("staves")?.toIntOrNull() ?: 1) >= 2) twoStaves += source
                     }
                     "backup" -> at = maxOf(0.0, at - (e.text("duration")?.toDoubleOrNull() ?: 0.0) / divisions)
@@ -176,6 +248,7 @@ object MusicXmlReader {
                         longest = maxOf(longest, at)
                     }
                     "direction", "sound" -> {
+                        if (e.tagName == "direction") direction(e)
                         val sound = if (e.tagName == "sound") e else e.one("sound")
                         val metronome = e.all("direction-type").firstNotNullOfOrNull { it.one("metronome") }
                         val bpm = sound?.getAttribute("tempo")?.toDoubleOrNull() ?: metronome?.let(::quarterBpm)
@@ -208,10 +281,13 @@ object MusicXmlReader {
                         if (pitch != null && e.one("cue") == null && pitch in 0..127) {
                             val ties = e.all("tie").map { it.getAttribute("type") }
                             val rolled = e.all("notations").any { it.one("arpeggiate") != null }
+                            val staff = e.text("staff")?.toIntOrNull() ?: 1
+                            val voice = (e.text("voice")?.toIntOrNull() ?: 1).coerceAtLeast(1)
+                            if (!grace) notations(e, chordAt, staff, voice)
                             bar.notes += Printed(
-                                pitch, chordAt, beats, velocity, source, e.text("staff")?.toIntOrNull() ?: 1,
+                                pitch, chordAt, beats, velocity, source, staff,
                                 "start" in ties, "stop" in ties, if (rolled) chordSize else 0, if (grace) graces else 0,
-                                Math.round(e.one("pitch")?.text("alter")?.toDoubleOrNull() ?: 0.0).toInt(),
+                                Math.round(e.one("pitch")?.text("alter")?.toDoubleOrNull() ?: 0.0).toInt(), voice,
                             )
                             count++
                         }
@@ -338,12 +414,34 @@ object MusicXmlReader {
                     from -= (inGroup - p.graceIndex + 1) * step
                     to = from + step
                 }
-                notes += Note(p.pitch, from, maxOf(to, from + 0.03), p.velocity, p.source, start, maxOf(p.beats, 0.0), hand, p.alter)
+                notes += Note(p.pitch, from, maxOf(to, from + 0.03), p.velocity, p.source, start, maxOf(p.beats, 0.0), hand, p.alter, voice = p.voice)
                 if (p.tieStart) tied[key] = notes.size - 1
             }
-            return Song(title, notes.sortedWith(noteOrder), tracks, measures, tempo)
+            return Song(title, notes.sortedWith(noteOrder), tracks, measures, tempo, marks = marks(order, measures))
+        }
+
+        /** Writes the marks out along with the bars that they stand in. */
+        private fun marks(order: List<Int>, measures: List<Measure>): List<Mark> {
+            val out = ArrayList<Mark>()
+            for ((k, i) in order.withIndex()) for (m in bars[i].marks) {
+                val staff = if (m.source in twoStaves) (m.staff - 1).coerceIn(0, 1) else m.source.coerceAtMost(1)
+                val from = measures[k].beat + m.at
+                // A mark that ends in a bar that is not played next, because of a repeat, ends with its own bar.
+                val last = k + m.endBar - i
+                val to = if (order.getOrNull(last) == m.endBar && last >= k) measures[last].beat + m.endAt else measures[k].beat + measures[k].beats
+                out += Mark(m.sort, staff, from, maxOf(from, to), m.voice, m.text, m.source)
+            }
+            return out.distinct()
         }
     }
+
+    private val LOUDNESS = mapOf("ppp" to 28, "pp" to 38, "p" to 50, "mp" to 62, "mf" to 76, "f" to 92, "ff" to 108, "fff" to 118)
+    private val SIGNS = mapOf(
+        "staccato" to listOf(Sort.STACCATO), "staccatissimo" to listOf(Sort.STACCATISSIMO), "spiccato" to listOf(Sort.STACCATISSIMO),
+        "accent" to listOf(Sort.ACCENT), "strong-accent" to listOf(Sort.MARCATO), "tenuto" to listOf(Sort.TENUTO),
+        "detached-legato" to listOf(Sort.TENUTO, Sort.STACCATO), "trill-mark" to listOf(Sort.TRILL), "turn" to listOf(Sort.TURN),
+        "mordent" to listOf(Sort.MORDENT), "inverted-mordent" to listOf(Sort.PRALL),
+    )
 
     private const val ROLL_STEP = 0.045
     private const val GRACE_STEP = 0.075

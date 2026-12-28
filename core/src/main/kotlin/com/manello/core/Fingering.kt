@@ -42,7 +42,7 @@ class FingeringSolver(
     private val decided: IntArray? = null,
 ) {
     /** Everything struck at one moment, one entry per key. */
-    private class Slice(val time: Double, val pitches: IntArray, val ends: DoubleArray, val written: Array<Hand?>, val members: List<List<Int>>)
+    private class Slice(val time: Double, val pitches: IntArray, val ends: DoubleArray, val written: Array<Hand?>, val members: List<List<Int>>, /** The hands are those of a score, not a guess from a file's tracks. */ val isPrinted: Boolean)
 
     /** Where the fingers of one hand are. Never changed after it is built. */
     private class HandState(
@@ -91,6 +91,7 @@ class FingeringSolver(
                 byPitch.values.map { m -> m.maxOf { notes[it].end } / speed }.toDoubleArray(),
                 byPitch.values.map { m -> m.firstNotNullOfOrNull { notes[it].writtenFor } }.toTypedArray(),
                 byPitch.values.toList(),
+                notes[i].voice > 0,
             )
             i = j
         }
@@ -146,7 +147,7 @@ class FingeringSolver(
         val keep = pitches.indices.filter { !drop(pitches[it]) }
         return Slice(
             time, keep.map { pitches[it] }.toIntArray(), keep.map { ends[it] }.toDoubleArray(),
-            keep.map { written[it] }.toTypedArray(), keep.map { members[it] },
+            keep.map { written[it] }.toTypedArray(), keep.map { members[it] }, isPrinted,
         )
     }
 
@@ -427,7 +428,7 @@ class FingeringSolver(
             val octave = keys.size == 2 && i == 1 && Math.abs(p - slice.pitches[keys[0]]) >= 12 && !Keyboard.isBlack(p)
             if ((keys.size >= 3 && i == keys.size - 1 || octave) && f != 5) cost += comfort[Comfort.CHORD_OUTER]
             val written = slice.written[keys[i]]
-            cost += if (written != null) (if (written == hand) 0.0 else 8.0)
+            cost += if (written != null) (if (written == hand) 0.0 else if (slice.isPrinted) 18.0 else 8.0)
             else if (hand == Hand.LEFT) ((p - 58) * 0.35).coerceIn(0.0, 6.0)
             else ((60 - p) * 0.35).coerceIn(0.0, 6.0)
         }

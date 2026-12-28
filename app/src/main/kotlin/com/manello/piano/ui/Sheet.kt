@@ -23,8 +23,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
@@ -36,7 +40,12 @@ import androidx.compose.ui.unit.dp
 import com.manello.core.Bar
 import com.manello.core.Chord
 import com.manello.core.Engraver
-import com.manello.core.Head
+import com.manello.core.Clef
+import com.manello.core.Curve
+import com.manello.core.Hand
+import com.manello.core.Ink
+import com.manello.core.Line
+import com.manello.core.Rule
 import com.manello.core.PlayedNote
 import com.manello.core.Score
 import com.manello.core.TempoMap
@@ -46,20 +55,9 @@ private const val PLAYHEAD = 0.3f
 
 /** Where the two staves sit, in staff spaces from the top. High and low notes push them apart. */
 private class Frame(bars: List<Bar>) {
-    val upper: Float
-    val lower: Float
-    val height: Float
-
-    init {
-        fun steps(staff: Int) = bars.asSequence().flatMap { it.chords[staff] }.flatMap { it.heads }.map { it.step }
-        val high = steps(0).maxOrNull() ?: 0
-        val low = steps(0).minOrNull() ?: 0
-        val lowerHigh = steps(1).maxOrNull() ?: 0
-        val lowerLow = steps(1).minOrNull() ?: 0
-        upper = maxOf(7.5f, high / 2f + 6.5f)
-        lower = upper + maxOf(10.5f, (lowerHigh - low) / 2f + 3f).coerceAtMost(18f)
-        height = lower + maxOf(7.5f, -lowerLow / 2f + 6f)
-    }
+    val upper = (bars.maxOfOrNull { it.above[0] } ?: 3.0).toFloat().coerceAtLeast(4.4f) + 0.7f
+    val lower = upper + (bars.maxOfOrNull { it.below[0] + it.above[1] } ?: 6.0).toFloat().coerceAtLeast(8f) + 0.8f
+    val height = lower + (bars.maxOfOrNull { it.below[1] } ?: 3.0).toFloat().coerceAtLeast(3.6f) + 0.7f
 }
 
 private fun Score.beatAt(x: Double): Double {
@@ -83,7 +81,7 @@ fun SheetLine(
 ) {
     val measurer = rememberTextMeasurer(cacheSize = 128)
     val frame = remember(score) { Frame(score.bars) }
-    val brush = remember(musicFont, measurer, frame) { SheetBrush(measurer, musicFont, frame) }
+    val brush = remember(musicFont, measurer, frame) { SheetBrush(measurer, musicFont, frame).also { it.clefOf = score::clefAt } }
     val now by rememberUpdatedState(time)
     val seek by rememberUpdatedState(onSeek)
 
@@ -117,7 +115,7 @@ fun SheetLine(
 /** The sliding score for pictures that are not on the screen. */
 internal class SheetStrip(private val score: Score, private val notes: List<PlayedNote>, private val tempo: TempoMap, measurer: TextMeasurer, musicFont: FontFamily) {
     private val frame = Frame(score.bars)
-    private val brush = SheetBrush(measurer, musicFont, frame)
+    private val brush = SheetBrush(measurer, musicFont, frame).also { it.clefOf = score::clefAt }
 
     /** Fills all of the space. */
     fun DrawScope.draw(time: Double) {
@@ -131,7 +129,7 @@ internal class SheetStrip(private val score: Score, private val notes: List<Play
 /** The score as lines on a page. Scrolls by hand, and turns itself while the song plays. */
 @Composable
 fun SheetPage(
-    score: Score,
+    natural: Score,
     notes: List<PlayedNote>,
     tempo: TempoMap,
     time: () -> Double,
@@ -142,8 +140,10 @@ fun SheetPage(
 ) {
     val measurer = rememberTextMeasurer(cacheSize = 256)
     BoxWithConstraints(modifier.background(Palette.Paper)) {
-        val room = maxWidth / SPACE - 1
-        val systems = remember(score, room) { breakIntoSystems(score, room.toDouble()) }
+        val room = maxWidth / SPACE - 2
+        val page = remember(natural, room) { Engraver.page(natural, room.toDouble()) }
+        val score = page.score
+        val systems = page.lines
         val list = rememberLazyListState()
         val current by remember(systems) {
             derivedStateOf {
@@ -156,14 +156,14 @@ fun SheetPage(
         LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
             itemsIndexed(systems) { i, bars ->
                 val frame = remember(bars) { Frame(bars) }
-                val brush = remember(musicFont, measurer, frame) { SheetBrush(measurer, musicFont, frame) }
+                val brush = remember(musicFont, measurer, frame) { SheetBrush(measurer, musicFont, frame).also { it.clefOf = score::clefAt } }
                 val needed = Engraver.HEADER + bars.sumOf { it.width }
                 // One crowded bar can be wider than the screen. Shrink that line to fit.
                 val space = SPACE * minOf(1.0, (room / needed)).toFloat()
                 Canvas(
                     Modifier.fillMaxWidth().height(space * frame.height).pointerInput(bars) {
                         detectTapGestures { at ->
-                            val x = bars[0].x + at.x / space.toPx() - Engraver.HEADER - 0.5
+                            val x = bars[0].x + at.x / space.toPx() - Engraver.HEADER - 1.4
                             onSeek(tempo.toSeconds(score.beatAt(x).coerceAtMost(bars.last().measure.let { it.beat + it.beats } - 1e-3)))
                         }
                     },
@@ -171,7 +171,7 @@ fun SheetPage(
                     // Only the line being played has to be redrawn for every frame.
                     val t = if (i == current) time() else -1.0
                     val x = if (i == current) score.xAt(tempo.toBeats(t)) else null
-                    with(brush) { drawSystem(bars, notes, x, space.toPx(), t) }
+                    with(brush) { drawSystem(score, bars, notes, x, space.toPx(), t) }
                 }
             }
         }
@@ -180,90 +180,77 @@ fun SheetPage(
 
 private val SPACE = 6.dp
 
-private fun breakIntoSystems(score: Score, room: Double): List<List<Bar>> {
-    val out = ArrayList<MutableList<Bar>>()
-    var used = 0.0
-    for (bar in score.bars) {
-        if (out.isEmpty() || used + bar.width > room) {
-            out += mutableListOf<Bar>()
-            used = Engraver.HEADER
-        }
-        out.last() += bar
-        used += bar.width
-    }
-    return out
-}
-
 private class SheetBrush(private val text: TextMeasurer, private val font: FontFamily, private val frame: Frame) {
     private val upper = frame.upper
     private val lower = frame.lower
-
-    private object Glyph {
-        const val TREBLE = "\uE050"
-        const val BASS = "\uE062"
-        val HEADS = mapOf(1 to "\uE0A2", 2 to "\uE0A3")
-        const val BLACK_HEAD = "\uE0A4"
-        val FLAG_UP = mapOf(8 to "\uE240", 16 to "\uE242", 32 to "\uE244")
-        val FLAG_DOWN = mapOf(8 to "\uE241", 16 to "\uE243", 32 to "\uE245")
-        val RESTS = mapOf(1 to "\uE4E3", 2 to "\uE4E4", 4 to "\uE4E5", 8 to "\uE4E6", 16 to "\uE4E7", 32 to "\uE4E8")
-        val ACCIDENTALS = mapOf(-2 to "\uE264", -1 to "\uE260", 0 to "\uE261", 1 to "\uE262", 2 to "\uE263")
-        fun digits(n: Int) = n.toString().map { '\uE080' + (it - '0') }.joinToString("")
-    }
-
     private var space = 1f
+    private var time = 0.0
+    private lateinit var notes: List<PlayedNote>
+    private val path = Path()
+
+    private fun middle(staff: Int) = (if (staff == 0) upper else lower) * space
+    private fun s(x: Double) = (x * space).toFloat()
 
     /** Draws a music glyph with its origin at [x], [y]. Music fonts are four spaces to the em. */
-    private fun DrawScope.glyph(value: String, x: Float, y: Float, color: Color, scale: Float = 1f): Float {
+    private fun DrawScope.glyph(value: String, x: Float, y: Float, color: Color, scale: Float = 1f, isCentred: Boolean = false) {
         val laid = text.measure(value, TextStyle(fontFamily = font, fontSize = (space * 4 * scale).toSp(), color = color), softWrap = false)
-        drawText(laid, topLeft = Offset(x, y - laid.firstBaseline))
-        return laid.size.width.toFloat()
+        drawText(laid, topLeft = Offset(if (isCentred) x - laid.size.width / 2f else x, y - laid.firstBaseline))
     }
 
     private fun DrawScope.words(value: String, center: Offset, size: Float, color: Color) {
-        val laid = text.measure(value, TextStyle(fontSize = size.toSp(), fontWeight = FontWeight.Bold, color = color))
+        val laid = text.measure(value, TextStyle(fontSize = size.toSp(), fontWeight = FontWeight.Bold, color = color), softWrap = false)
         drawText(laid, topLeft = Offset(center.x - laid.size.width / 2f, center.y - laid.size.height / 2f))
     }
 
     fun DrawScope.drawLine(score: Score, notes: List<PlayedNote>, now: Double, playhead: Float, space: Float, time: Double) {
-        this@SheetBrush.space = space
-        val origin = playhead - (now * space).toFloat()
-        val thin = maxOf(1f, space * 0.13f)
-        staves(maxOf(0f, origin), minOf(size.width, origin + (score.width * space).toFloat()), thin)
+        begin(notes, space, time)
+        val origin = playhead - s(now)
+        staves(maxOf(0f, origin), minOf(size.width, origin + s(score.width)))
         highlight(playhead)
 
-        val from = -origin / space - 4
-        val to = (size.width - origin) / space + 4
+        val from = (-origin / space - 6).toDouble()
+        val to = ((size.width - origin) / space + 6).toDouble()
         for (bar in score.bars) {
             if (bar.x + bar.width < from) continue
             if (bar.x > to) break
-            drawBar(bar, notes, origin, time, thin)
+            drawBar(bar, origin, isLast = bar === score.bars.last())
         }
+        across(score, from, to, origin)
 
         // Clefs and key signature stay in view at the left edge.
-        val fifths = (score.bars.lastOrNull { it.x <= now } ?: score.bars.firstOrNull())?.measure?.fifths ?: 0
+        val current = score.bars.lastOrNull { it.x <= now } ?: score.bars.firstOrNull()
         val left = maxOf(0f, origin)
         val width = Engraver.HEADER.toFloat() * space
         drawRect(Palette.Paper, Offset(left, 0f), Size(width, size.height))
-        header(fifths, left, width, thin)
+        header(score, current, current?.measure?.beat ?: 0.0, left, width)
         drawLine(Palette.Ink.copy(alpha = 0.12f), Offset(left + width, 0f), Offset(left + width, size.height), thin)
     }
 
-    fun DrawScope.drawSystem(bars: List<Bar>, notes: List<PlayedNote>, now: Double?, space: Float, time: Double) {
-        this@SheetBrush.space = space
-        val thin = maxOf(1f, space * 0.13f)
-        val left = space * 0.5f
+    fun DrawScope.drawSystem(score: Score, bars: List<Bar>, notes: List<PlayedNote>, now: Double?, space: Float, time: Double) {
+        begin(notes, space, time)
+        val left = space * 1.4f
         val header = Engraver.HEADER.toFloat() * space
-        val origin = left + header - (bars[0].x * space).toFloat()
-        val end = origin + ((bars.last().x + bars.last().width) * space).toFloat()
-        staves(left, end, thin)
-        if (now != null) highlight(origin + (now * space).toFloat())
-        header(bars[0].measure.fifths, left, header, thin)
-        for ((i, bar) in bars.withIndex()) drawBar(bar, notes, origin, time, thin, firstOnLine = i == 0)
+        val origin = left + header - s(bars[0].x)
+        val end = origin + s(bars.last().x + bars.last().width)
+        staves(left + header, end)
+        if (now != null) highlight(origin + s(now))
+        header(score, bars[0], bars[0].measure.beat, left, header)
+        for ((i, bar) in bars.withIndex()) drawBar(bar, origin, isLast = bar === score.bars.last(), isPage = true, isFirstOnLine = i == 0)
+        // Curves that go on in the next line leave here at the edge, and come in there behind the clefs.
+        clipRect(left = left + header - space * 0.6f, right = end + space * 0.4f) { across(score, bars[0].x, bars.last().x + bars.last().width, origin) }
     }
 
-    private fun DrawScope.staves(from: Float, to: Float, thin: Float) {
-        for (middle in listOf(upper, lower)) for (line in -2..2) {
-            val y = (middle + line) * space
+    private val thin get() = maxOf(1f, space * 0.12f)
+
+    private fun begin(notes: List<PlayedNote>, space: Float, time: Double) {
+        this.notes = notes
+        this.space = space
+        this.time = time
+    }
+
+    private fun DrawScope.staves(from: Float, to: Float) {
+        for (staff in 0..1) for (line in -2..2) {
+            val y = middle(staff) + line * space
             drawLine(Palette.Ink.copy(alpha = 0.55f), Offset(from, y), Offset(to, y), thin)
         }
     }
@@ -271,153 +258,203 @@ private class SheetBrush(private val text: TextMeasurer, private val font: FontF
     private fun DrawScope.highlight(x: Float) =
         drawRect(Palette.Right.copy(alpha = 0.22f), Offset(x - space * 0.4f, 0f), Size(space * 2.2f, size.height))
 
-    private fun DrawScope.header(fifths: Int, left: Float, width: Float, thin: Float) {
-        staves(left, left + width, thin)
-        glyph(Glyph.TREBLE, left + space * 0.6f, (upper + 1) * space, Palette.Ink)
-        glyph(Glyph.BASS, left + space * 0.6f, (lower - 1) * space, Palette.Ink)
-        key(fifths, left + space * 3.7f)
-        drawLine(Palette.Ink, Offset(left, (upper - 2) * space), Offset(left, (lower + 2) * space), thin * 2)
+    private fun DrawScope.header(score: Score, bar: Bar?, beat: Double, left: Float, width: Float) {
+        staves(left, left + width)
+        for (staff in 0..1) {
+            val clef = score.clefAt(staff, beat)
+            clef(clef, left + space * 0.6f, staff, 1f)
+            key(bar?.measure?.fifths ?: 0, left + space * 3.9f, staff, clef)
+        }
+        drawLine(Palette.Ink, Offset(left, middle(0) - 2 * space), Offset(left, middle(1) + 2 * space), thin * 1.6f)
+        // The brace stretches over both staves.
+        val tall = (lower - upper + 4) * space
+        if (left > space) withTransform({ translate(left - space * 1.3f, middle(1) + 2 * space); scale(2.6f, tall / (space * 4), Offset.Zero) }) { glyph(BRACE, 0f, 0f, Palette.Ink) }
     }
 
-    private fun DrawScope.key(fifths: Int, x: Float) {
+    private fun DrawScope.clef(clef: Clef, x: Float, staff: Int, scale: Float) =
+        if (clef == Clef.TREBLE) glyph(TREBLE, x, middle(staff) + space, Palette.Ink, scale) else glyph(BASS, x, middle(staff) - space, Palette.Ink, scale)
+
+    private fun DrawScope.key(fifths: Int, x: Float, staff: Int, clef: Clef, isTakenBack: Boolean = false) {
         val steps = if (fifths > 0) SHARPS else FLATS
+        val sign = ACCIDENTALS.getValue(if (isTakenBack) 0 else if (fifths > 0) 1 else -1)
         for (i in 0 until Math.abs(fifths)) {
-            val sign = Glyph.ACCIDENTALS.getValue(if (fifths > 0) 1 else -1)
-            glyph(sign, x + i * space * 0.72f, (upper - steps[i] / 2f) * space, Palette.Ink)
-            glyph(sign, x + i * space * 0.72f, (lower - (steps[i] - 2) / 2f) * space, Palette.Ink)
+            val step = steps[i] - if (clef == Clef.BASS) 2 else 0
+            glyph(sign, x + i * space * if (fifths > 0) 0.98f else 0.88f, middle(staff) - step / 2f * space, Palette.Ink, KEY_SCALE)
         }
     }
 
-    private fun DrawScope.drawBar(bar: Bar, notes: List<PlayedNote>, origin: Float, time: Double, thin: Float, firstOnLine: Boolean = false) {
-        val left = origin + (bar.x * space).toFloat()
-        val right = left + (bar.width * space).toFloat()
-        drawLine(Palette.Ink, Offset(right, (upper - 2) * space), Offset(right, (lower + 2) * space), thin)
-        words("${bar.number}", Offset(left + space * 0.9f, (upper - 3.2f) * space), space * 1.3f, Palette.Ink.copy(alpha = 0.45f))
-
-        var x = left + space * 0.8f
-        if (bar.showKey) {
-            if (!firstOnLine) key(bar.measure.fifths, x)
-            x += (1 + Math.abs(bar.measure.fifths)) * space
-        }
-        if (bar.showMeter) for (middle in listOf(upper, lower)) {
-            glyph(Glyph.digits(bar.measure.numerator), x, (middle - 1) * space, Palette.Ink)
-            glyph(Glyph.digits(bar.measure.denominator), x, (middle + 1) * space, Palette.Ink)
-        }
+    private fun DrawScope.drawBar(bar: Bar, origin: Float, isLast: Boolean, isPage: Boolean = false, isFirstOnLine: Boolean = false) {
+        val left = origin + s(bar.x)
+        val right = left + s(bar.width)
+        val top = middle(0) - 2 * space
+        val bottom = middle(1) + 2 * space
+        if (isLast) {
+            // The piece ends with a thin line and a thick one.
+            drawLine(Palette.Ink, Offset(right - space * 0.95f, top), Offset(right - space * 0.95f, bottom), thin)
+            drawRect(Palette.Ink, Offset(right - space * 0.5f, top), Size(space * 0.5f, bottom - top))
+        } else drawLine(Palette.Ink, Offset(right, top), Offset(right, bottom), thin)
+        if (isFirstOnLine || !isPage && bar.number > 1) words("${bar.number}", Offset(left + space * 0.4f, middle(0) + s(bar.numberY)), space * 1.25f, Palette.Ink.copy(alpha = 0.5f))
 
         for (staff in 0..1) {
-            val middle = if (staff == 0) upper else lower
+            var x = left + space * 1.1f
+            if (bar.showKey) {
+                val fifths = if (bar.oldFifths != 0) bar.oldFifths else bar.measure.fifths
+                val clef = clefNow(bar, staff)
+                if (!isFirstOnLine) key(fifths, x, staff, clef, isTakenBack = bar.oldFifths != 0)
+                x += (0.6f + Math.abs(fifths)) * space
+            }
+            if (bar.showMeter) {
+                val wide = maxOf(digits(bar.measure.numerator).length, digits(bar.measure.denominator).length) * 0.85f * space
+                glyph(digits(bar.measure.numerator), x + wide, middle(staff) - space, Palette.Ink, isCentred = true)
+                glyph(digits(bar.measure.denominator), x + wide, middle(staff) + space, Palette.Ink, isCentred = true)
+            }
+            for ((at, clef) in bar.clefs[staff]) clef(clef, origin + s(at), staff, 0.78f)
             for (r in bar.rests[staff]) {
-                val y = if (r.value == 1) middle - 1 else middle
-                glyph(Glyph.RESTS.getValue(r.value), origin + (r.x * space).toFloat(), y * space, Palette.Ink.copy(alpha = 0.7f))
+                val rx = origin + s(r.x)
+                val y = middle(staff) + s(r.y)
+                glyph(RESTS.getValue(r.value.coerceAtMost(128)), rx, y, Palette.Ink)
+                repeat(r.dots) { drawCircle(Palette.Ink, space * 0.2f, Offset(rx + space * (1.65f + 0.6f * it), y - space * 0.5f)) }
             }
-            val beams = bar.chords[staff].filter { it.beam >= 0 }.groupBy { it.beam }.mapValues { (_, group) -> drawBeams(group, middle, origin) }
-            for (c in bar.chords[staff]) drawChord(c, beams[c.beam] ?: stemEnd(c, middle), staff, middle, notes, origin, time, thin)
-        }
-    }
-
-    private fun stemX(c: Chord, origin: Float) = origin + (c.x * space).toFloat() + if (c.stemUp) space * 1.12f else space * 0.06f
-
-    private fun stemEnd(c: Chord, middle: Float): Float {
-        val far = if (c.stemUp) c.heads.last().step else c.heads.first().step
-        val end = middle - far / 2f + if (c.stemUp) -3.5f else 3.5f
-        // Stems of notes far from the staff reach back to the middle line.
-        return if (c.stemUp) minOf(end, middle) else maxOf(end, middle)
-    }
-
-    /** Returns the height of the beam, in staff spaces. */
-    private fun DrawScope.drawBeams(group: List<Chord>, middle: Float, origin: Float): Float {
-        val up = group[0].stemUp
-        val y = group.map { stemEnd(it, middle) }.let { if (up) it.min() else it.max() }
-        val thick = space * 0.5f
-        val inward = if (up) 1f else -1f
-        for (level in 0..2) {
-            val need = 8 shl level
-            var i = 0
-            while (i < group.size) {
-                if (group[i].value < need) {
-                    i++
-                    continue
+            for (b in bar.beams[staff]) {
+                val y = middle(staff)
+                path.reset()
+                path.moveTo(origin + s(b.x1), y + s(b.y1))
+                path.lineTo(origin + s(b.x2), y + s(b.y2))
+                path.lineTo(origin + s(b.x2), y + s(b.y2 + b.thick))
+                path.lineTo(origin + s(b.x1), y + s(b.y1 + b.thick))
+                path.close()
+                drawPath(path, Palette.Ink)
+            }
+            for (c in bar.chords[staff]) drawChord(c, staff, origin)
+            for (sign in bar.signs[staff]) {
+                val at = Offset(origin + s(sign.x), middle(staff) + s(sign.y))
+                when (sign.ink) {
+                    Ink.MUSIC -> glyph(sign.text, at.x, at.y, Palette.Ink, isCentred = true)
+                    Ink.SMALL_MUSIC -> glyph(sign.text, at.x, at.y, Palette.Ink, 0.7f, isCentred = true)
+                    Ink.NUMBER -> glyph(sign.text.map { '\uE880' + (it - '0') }.joinToString(""), at.x, at.y + space * 0.72f, Palette.Ink, isCentred = true)
+                    Ink.FINGER, Ink.SMALL_FINGER -> words(sign.text, at, space * if (sign.ink == Ink.FINGER) 1.5f else 1.1f, when (sign.hand) {
+                        Hand.RIGHT -> SOUNDING_RIGHT
+                        Hand.LEFT -> SOUNDING_LEFT
+                        null -> Palette.Trouble
+                    })
+                    Ink.WORDS -> words(sign.text, at, space * 1.6f, Palette.Ink)
                 }
-                var j = i
-                while (j + 1 < group.size && group[j + 1].value >= need) j++
-                val from = stemX(group[i], origin)
-                val to = if (j > i) stemX(group[j], origin) else from + space * if (i == 0) 1.1f else -1.1f
-                val top = y * space + level * inward * space * 0.75f - if (up) 0f else thick
-                drawRect(Palette.Ink, Offset(minOf(from, to) - space * 0.06f, top), Size(Math.abs(to - from) + space * 0.12f, thick))
-                i = j + 1
             }
         }
-        for (c in group) {
-            val near = if (up) c.heads.first().step else c.heads.last().step
-            drawLine(Palette.Ink, Offset(stemX(c, origin), (middle - near / 2f) * space), Offset(stemX(c, origin), y * space), space * 0.13f)
-        }
-        return y
+        for (r in bar.rules) rule(r, origin)
     }
 
-    private fun DrawScope.drawChord(c: Chord, stemTip: Float, staff: Int, middle: Float, notes: List<PlayedNote>, origin: Float, time: Double, thin: Float) {
-        val x = origin + (c.x * space).toFloat()
+    /** The clef at the start of a bar: before any change inside it. */
+    private fun clefNow(bar: Bar, staff: Int) = clefOf?.invoke(staff, bar.measure.beat) ?: if (staff == 0) Clef.TREBLE else Clef.BASS
+    var clefOf: ((Int, Double) -> Clef)? = null
+
+    private fun DrawScope.rule(r: Rule, origin: Float) {
+        val y = middle(r.staff)
+        val from = Offset(origin + s(r.x1), y + s(r.y1))
+        val to = Offset(origin + s(r.x2), y + s(r.y2))
+        when (r.line) {
+            Line.PLAIN -> drawLine(Palette.Ink, from, to, space * 0.14f)
+            Line.DASHED -> drawLine(Palette.Ink, from, to, space * 0.14f, pathEffect = PathEffect.dashPathEffect(floatArrayOf(space * 0.7f, space * 0.5f)))
+            Line.WAVE -> {
+                path.reset()
+                path.moveTo(from.x, from.y)
+                var at = from.y
+                var side = 1
+                while (at < to.y) {
+                    path.quadraticTo(from.x + side * space * 0.45f, at + space * 0.25f, from.x, at + space * 0.5f)
+                    at += space * 0.5f
+                    side = -side
+                }
+                drawPath(path, Palette.Ink, style = Stroke(space * 0.17f))
+            }
+        }
+    }
+
+    /** What reaches over bar lines: ties, slurs, octave signs and loudness. */
+    private fun DrawScope.across(score: Score, from: Double, to: Double, origin: Float) {
+        for (r in score.spans) if (maxOf(r.x1, r.x2) >= from && minOf(r.x1, r.x2) <= to) rule(r, origin)
+        for (c in score.curves) if (c.x2 >= from && c.x1 <= to) curve(c, origin)
+    }
+
+    /** A curve that swells from thin ends to a thick middle, as an engraver cuts it. */
+    private fun DrawScope.curve(c: Curve, origin: Float) {
+        val y = middle(c.staff)
+        val x1 = origin + s(c.x1)
+        val x2 = origin + s(c.x2)
+        val y1 = y + s(c.y1)
+        val y2 = y + s(c.y2)
+        val run = x2 - x1
+        val near = s(c.bend)
+        val swell = Math.signum(near) * space * if (c.isTie) 0.3f else 0.36f
+        val part = if (c.isTie) 0.28f else 0.3f
+        val a = y1 + (y2 - y1) * part
+        val b = y1 + (y2 - y1) * (1 - part)
+        path.reset()
+        path.moveTo(x1, y1)
+        path.cubicTo(x1 + run * part, a + near + swell / 2, x2 - run * part, b + near + swell / 2, x2, y2)
+        path.cubicTo(x2 - run * part, b + near - swell / 2, x1 + run * part, a + near - swell / 2, x1, y1)
+        path.close()
+        val color = if (c.isTie && c.from >= 0) inkOf(c.from, c.staff) else Palette.Ink
+        drawPath(path, color)
+        // Rounded ends, which also keep the tips from fading away on small screens.
+        drawPath(path, color, style = Stroke(space * 0.1f, join = StrokeJoin.Round))
+    }
+
+    /** Notes light up in the colour of their staff while they sound. */
+    private fun inkOf(index: Int, staff: Int): Color {
+        val note = notes[index]
+        return when {
+            note.hand == null -> Palette.Trouble
+            time >= note.note.start - 0.02 && time < maxOf(note.note.end, note.note.start + 0.12) -> if (staff == 0) SOUNDING_RIGHT else SOUNDING_LEFT
+            else -> Palette.Ink
+        }
+    }
+
+    private fun DrawScope.drawChord(c: Chord, staff: Int, origin: Float) {
+        val x = origin + s(c.x)
+        val mid = middle(staff)
+        val scale = c.scale.toFloat()
         val low = c.heads.first().step
         val high = c.heads.last().step
-        for (s in (6..high step 2) + (-6 downTo low step 2)) {
-            val y = (middle - s / 2f) * space
-            drawLine(Palette.Ink.copy(alpha = 0.7f), Offset(x - space * 0.4f, y), Offset(x + space * 1.6f, y), thin)
+        val wide = c.heads.maxOf { it.dx } + c.headWidth
+        val narrow = c.heads.minOf { it.dx }
+        for (step in (6..high step 2) + (-6 downTo low step 2)) {
+            val y = mid - step / 2f * space
+            drawLine(Palette.Ink.copy(alpha = 0.75f), Offset(x + s(narrow - 0.38 * c.scale), y), Offset(x + s(wide + 0.38 * c.scale), y), thin * 1.25f)
         }
-        if (c.value > 1 && c.beam < 0) {
-            val sx = stemX(c, origin)
+        if (c.value > 1) {
             val near = if (c.stemUp) low else high
-            drawLine(Palette.Ink, Offset(sx, (middle - near / 2f) * space), Offset(sx, stemTip * space), space * 0.13f)
-            (if (c.stemUp) Glyph.FLAG_UP else Glyph.FLAG_DOWN)[c.value]?.let { glyph(it, sx, stemTip * space, Palette.Ink) }
+            val sx = origin + s(c.stemX)
+            // The stem meets the head at its side, a little above or below its middle.
+            val foot = mid - near / 2f * space + (if (c.stemUp) -0.16f else 0.16f) * space * scale
+            val tip = mid + s(c.tip)
+            drawLine(Palette.Ink, Offset(sx, foot), Offset(sx, tip), space * 0.12f)
+            if (c.value >= 8 && !c.hasBeam) (if (c.stemUp) FLAG_UP else FLAG_DOWN)[c.value]?.let { glyph(it, sx - space * 0.06f, tip, Palette.Ink, scale) }
+            if (c.hasSlash) drawLine(Palette.Ink, Offset(sx - space * 0.55f, tip + space * 1.45f), Offset(sx + space * 0.85f, tip + space * 0.45f), space * 0.12f)
         }
-        var previous: Head? = null
-        var accidentals = 0
         for (h in c.heads) {
-            val note = notes[h.index]
-            val y = (middle - h.step / 2f) * space
-            // Neighbouring notes can't share a side of the stem.
-            val aside = previous != null && h.step - previous.step == 1
-            val sounding = time >= note.note.start - 0.02 && time < maxOf(note.note.end, note.note.start + 0.12)
-            val color = when {
-                note.hand == null -> Palette.Trouble
-                sounding -> if (staff == 0) SOUNDING_RIGHT else SOUNDING_LEFT
-                else -> Palette.Ink
-            }
-            val hx = x + if (aside) space * 1.1f else 0f
-            glyph(Glyph.HEADS[c.value] ?: Glyph.BLACK_HEAD, hx, y, color)
-            val accidental = h.accidental
-            if (accidental != null) {
-                glyph(Glyph.ACCIDENTALS.getValue(accidental.coerceIn(-2, 2)), x - space * (1.2f + 0.9f * (accidentals % 2)), y, color)
-                accidentals++
-            }
-            if (c.dots > 0) drawCircle(color, space * 0.2f, Offset(hx + space * 1.7f, y - if (h.step % 2 == 0) space * 0.5f else 0f))
-            if (h.tiedToNext || h.isContinuation) tie(hx, y, c.stemUp, h)
-            previous = if (aside) null else h
+            val y = mid + s(h.y)
+            val color = inkOf(h.index, staff)
+            val hx = x + s(h.dx)
+            glyph(HEADS[c.value] ?: BLACK_HEAD, hx, y, color, scale)
+            h.accidental?.let { glyph(ACCIDENTALS.getValue(it.coerceIn(-2, 2)), x + s(h.accidentalX), y, color, scale) }
+            // Dots go into the space above when the head is on a line.
+            repeat(c.dots) { drawCircle(color, space * 0.2f, Offset(x + s(wide + 0.45 + 0.6 * it), y - if (h.step % 2 == 0) space * 0.5f else 0f)) }
         }
-        val fingers = c.heads.filter { it.finger > 0 }.map { it.finger }
-        for ((i, f) in (if (staff == 0) fingers else fingers.reversed()).withIndex()) {
-            // Clear of the notes, the stem and the beam.
-            val y = if (staff == 0) {
-                val top = minOf(middle - high / 2f - 1.5f, middle - 3.2f, if (c.stemUp && c.value > 1) stemTip - 1.1f else 99f)
-                top - i * 1.55f
-            } else {
-                val bottom = maxOf(middle - low / 2f + 1.5f, middle + 3.2f, if (!c.stemUp && c.value > 1) stemTip + 1.1f else -99f)
-                bottom + i * 1.55f
-            }
-            words("$f", Offset(x + space * 0.6f, y * space), space * 1.5f, if (staff == 0) SOUNDING_RIGHT else SOUNDING_LEFT)
-        }
-    }
-
-    private fun DrawScope.tie(x: Float, y: Float, stemUp: Boolean, h: Head) {
-        val bend = if (stemUp) 1f else -1f
-        val from = if (h.isContinuation) x - space * 2f else x + space * 1.3f
-        val to = if (h.isContinuation) x - space * 0.2f else x + space * 3.2f
-        val path = Path().apply {
-            moveTo(from, y + bend * space * 0.6f)
-            quadraticTo((from + to) / 2, y + bend * space * 1.2f, to, y + bend * space * 0.6f)
-        }
-        drawPath(path, Palette.Ink, style = Stroke(space * 0.16f))
     }
 
     private companion object {
+        const val TREBLE = "\uE050"
+        const val BASS = "\uE062"
+        const val BRACE = "\uE000"
+        const val BLACK_HEAD = "\uE0A4"
+        const val KEY_SCALE = 1f
+        val HEADS = mapOf(1 to "\uE0A2", 2 to "\uE0A3")
+        val FLAG_UP = mapOf(8 to "\uE240", 16 to "\uE242", 32 to "\uE244", 64 to "\uE246", 128 to "\uE248")
+        val FLAG_DOWN = mapOf(8 to "\uE241", 16 to "\uE243", 32 to "\uE245", 64 to "\uE247", 128 to "\uE249")
+        val RESTS = mapOf(1 to "\uE4E3", 2 to "\uE4E4", 4 to "\uE4E5", 8 to "\uE4E6", 16 to "\uE4E7", 32 to "\uE4E8", 64 to "\uE4E9", 128 to "\uE4EA")
+        val ACCIDENTALS = mapOf(-2 to "\uE264", -1 to "\uE260", 0 to "\uE261", 1 to "\uE262", 2 to "\uE263")
+        fun digits(n: Int) = n.toString().map { '\uE080' + (it - '0') }.joinToString("")
         val SHARPS = intArrayOf(4, 1, 5, 2, -1, 3, 0)
         val FLATS = intArrayOf(0, 3, -1, 2, -2, 1, -3)
         val SOUNDING_RIGHT = Color(0xFF0B8A62)
