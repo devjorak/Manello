@@ -354,7 +354,7 @@ object SongReader {
     fun read(bytes: ByteArray, fileName: String): Song {
         val title = fileName.substringAfterLast('/').substringBeforeLast('.').replace('_', ' ').trim().ifEmpty { "Untitled" }
         return when {
-            MidiReader.looksLikeMidi(bytes) -> MidiReader.read(bytes, title)
+            MidiReader.looksLikeMidi(bytes) -> MidiReader.read(bytes, title).let { Song(it.title, it.notes, it.tracks, it.measures, it.tempo, true, it.pedals) }
             MusicXmlReader.looksLikeMusicXml(bytes) -> MusicXmlReader.read(bytes, title)
             bytes.size > 4 && String(bytes, 0, 4, Charsets.ISO_8859_1) == "%PDF" -> throw SongFormatException(
                 "Manello can't read notes from a PDF yet. Export the piece as MusicXML or MIDI, for example from MuseScore, and open that.",

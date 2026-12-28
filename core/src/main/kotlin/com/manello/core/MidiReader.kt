@@ -8,7 +8,7 @@ object MidiReader {
 
     private fun tag(b: ByteArray, at: Int) = if (b.size >= at + 4) String(b, at, 4, Charsets.ISO_8859_1) else ""
 
-    private class RawNote(val pitch: Int, val velocity: Int, val start: Long, var end: Long, val source: Int)
+    private class RawNote(val pitch: Int, val velocity: Int, val start: Long, var end: Long, val source: Int, val level: Double)
 
     private class Voice(val name: String, val channel: Int, var program: Int, var count: Int = 0)
 
@@ -28,6 +28,7 @@ object MidiReader {
         val tempos = ArrayList<Pair<Long, Double>>()
         val meters = ArrayList<Triple<Long, Int, Int>>()
         val keys = ArrayList<Pair<Long, Int>>()
+        val feet = ArrayList<Triple<Long, Int, Boolean>>()
 
         var at = headerAt + 8 + headerLength
         while (at + 8 <= bytes.size) {
@@ -37,7 +38,7 @@ object MidiReader {
             // Some exporters write a wrong length for the last track. Read what is there.
             val end = minOf(bytes.size.toLong(), at + 8L + length).toInt()
             if (tag(bytes, at) == "MTrk") {
-                readTrack(Cursor(bytes, at + 8, end), raw, voices, tempos, meters, keys)
+                readTrack(Cursor(bytes, at + 8, end), raw, voices, tempos, meters, keys, feet)
             }
             at = end
         }
@@ -60,10 +61,13 @@ object MidiReader {
         }
         if (ticksPerBeat <= 0) throw SongFormatException("This MIDI file is damaged.")
 
+        // Volume and expression fade a part in and out. They count as how hard the keys are struck.
+        val loudest = raw.maxOf { it.level }
         val notes = raw.map {
+            val velocity = if (loudest > 0) Math.round(it.velocity * it.level / loudest).toInt().coerceAtLeast(1) else it.velocity
             val beat = it.start / ticksPerBeat
             val endBeat = maxOf(it.end / ticksPerBeat, beat + 1.0 / 32)
-            Note(it.pitch, tempo.toSeconds(beat), tempo.toSeconds(endBeat), it.velocity, it.source, beat, endBeat - beat)
+            Note(it.pitch, tempo.toSeconds(beat), tempo.toSeconds(endBeat), velocity, it.source, beat, endBeat - beat)
         }.sortedWith(noteOrder)
 
         val tracks = voices.mapIndexed { i, v ->
@@ -74,7 +78,22 @@ object MidiReader {
             meters.sortedBy { it.first }.map { Triple(it.first / ticksPerBeat, it.second, it.third) },
             keys.sortedBy { it.first }.map { it.first / ticksPerBeat to it.second },
         )
-        return Song(fallbackTitle, withWrittenHands(notes, tracks), tracks, measures, tempo)
+        return Song(fallbackTitle, withWrittenHands(notes, tracks), tracks, measures, tempo, pedals = pedals(feet, notes.maxOf { it.end }) { tempo.toSeconds(it / ticksPerBeat) })
+    }
+
+    /** When the pedal is down. Files with one channel for each hand often press it in only one of them. */
+    private fun pedals(feet: List<Triple<Long, Int, Boolean>>, end: Double, seconds: (Long) -> Double): List<ClosedFloatingPointRange<Double>> {
+        val out = ArrayList<ClosedFloatingPointRange<Double>>()
+        val down = HashSet<Int>()
+        var since = 0.0
+        for ((tick, channel, isDown) in feet.sortedBy { it.first }) {
+            val was = down.isNotEmpty()
+            if (isDown) down += channel else down -= channel
+            if (!was && down.isNotEmpty()) since = seconds(tick)
+            if (was && down.isEmpty() && seconds(tick) > since) out += since..seconds(tick)
+        }
+        if (down.isNotEmpty() && end > since) out += since..end
+        return out
     }
 
     private fun indexOf(b: ByteArray, what: String): Int {
@@ -89,21 +108,22 @@ object MidiReader {
         tempos: MutableList<Pair<Long, Double>>,
         meters: MutableList<Triple<Long, Int, Int>>,
         keys: MutableList<Pair<Long, Int>>,
+        feet: MutableList<Triple<Long, Int, Boolean>>,
     ) {
         var tick = 0L
         var status = 0
         var name = ""
         val programs = IntArray(16)
+        val volume = IntArray(16) { 100 }
+        val expression = IntArray(16) { 127 }
         val voiceOf = arrayOfNulls<Int>(16)
         val open = HashMap<Int, ArrayDeque<RawNote>>()
 
         fun close(channel: Int, pitch: Int) {
             val n = open[channel * 128 + pitch]?.removeFirstOrNull() ?: return
             n.end = tick
-            if (n.end > n.start) {
-                raw += n
-                voices[n.source].count++
-            }
+            raw += n
+            voices[n.source].count++
         }
 
         while (c.hasMore()) {
@@ -149,8 +169,11 @@ object MidiReader {
                                 voices += Voice(name, channel, programs[channel])
                                 voiceOf[channel] = it
                             }
-                            open.getOrPut(channel * 128 + a) { ArrayDeque() }.addLast(RawNote(a, b, tick, tick, v))
+                            open.getOrPut(channel * 128 + a) { ArrayDeque() }.addLast(RawNote(a, b, tick, tick, v, volume[channel] * expression[channel] / (127.0 * 127)))
                         }
+                        kind == 0xB0 && a == 7 -> volume[channel] = b
+                        kind == 0xB0 && a == 11 -> expression[channel] = b
+                        kind == 0xB0 && a == 64 -> feet += Triple(tick, channel, b >= 64)
                         kind == 0x80 || kind == 0x90 -> close(channel, a)
                     }
                 }

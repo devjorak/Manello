@@ -58,10 +58,17 @@ class LiveHands(private val size: HandSize) {
     fun held(): List<PlayedNote> = recent.filter { it.to == Double.MAX_VALUE }.map { PlayedNote(Note(it.pitch, it.from, it.from + 1, it.velocity), it.hand, it.finger, it.to) }
 
     @Synchronized
-    fun poses(time: Double): List<HandPose> = sides.values.map { it.pose(time) }
+    fun poses(time: Double): List<HandPose> {
+        val step = if (last.isNaN()) 0.0 else (time - last).coerceIn(0.0, 0.1)
+        last = time
+        return passing.poses(time, step, sides.getValue(Hand.LEFT), sides.getValue(Hand.RIGHT))
+    }
+
+    private val passing = LivePassing()
+    private var last = Double.NaN
 
     /** Follows the keys with the weight of a real arm instead of jumping. */
-    private inner class Side(private val hand: Hand) {
+    internal inner class Side(private val hand: Hand) {
         private val direction = if (hand == Hand.RIGHT) 1.0 else -1.0
         private val elbow = direction * Keyboard.x(62) + 170.0
         private var last = Double.NaN
@@ -70,12 +77,35 @@ class LiveHands(private val size: HandSize) {
         private val tips = DoubleArray(15)
         private val busy = DoubleArray(5)
 
-        fun pose(time: Double): HandPose {
+        private var down = emptyList<Key>()
+        private var keys = emptyList<HandPoser.Key>()
+        private var step = -1.0
+        private var palm = HandPoser.Palm(0.0, 0.0, 0.0, 0.0, 0.0)
+
+        /** Where the hand is, and how fast it goes along the keys. */
+        val x get() = palm.x
+        val y get() = palm.y
+        val pace get() = abs(speed[0])
+
+        fun canShift(shift: Shift): Boolean {
+            if (down.isEmpty()) return true
+            val moved = palm.moved(shift)
+            val spots = DoubleArray(15)
+            return keys.all { k ->
+                spots[k.finger * 3] = k.x
+                spots[k.finger * 3 + 1] = poser.touchY(moved, k)
+                spots[k.finger * 3 + 2] = k.height
+                poser.restrain(k.finger, moved, spots, true) < 1.0
+            }
+        }
+
+        /** Brings the arm to where it is at [time]. */
+        fun move(time: Double) {
             val mine = recent.filter { it.hand == hand }
-            val down = mine.filter { it.to > time }
+            down = mine.filter { it.to > time }
             val focus = down.ifEmpty { mine.filter { it.from >= mine.maxOf { k -> k.from } - 0.05 } }.groupBy { it.finger - 1 }.toSortedMap()
             val deep = Landing.deep(focus.keys.toList(), focus.values.map { k -> k.any { Keyboard.isBlack(it.pitch) } })
-            val keys = focus.map { (f, k) -> Landing.key(f, direction * k.map { Keyboard.x(it.pitch) }.average(), k.any { Keyboard.isBlack(it.pitch) }, deep) }
+            keys = focus.map { (f, k) -> Landing.key(f, direction * k.map { Keyboard.x(it.pitch) }.average(), k.any { Keyboard.isBlack(it.pitch) }, deep) }
             val guess = if (keys.isEmpty()) direction * Keyboard.x(if (hand == Hand.RIGHT) 67 else 53) else keys.map { it.x - poser.restX(it.finger, HandPoser.Palm(0.0, 0.0, 0.0, 0.0, 0.0)) }.average()
             val yaw = Landing.yaw(guess, elbow)
             val goal = if (keys.isEmpty()) HandPoser.Palm(guess, Landing.HOME, HandPoser.HEIGHT, yaw, 0.0) else poser.settle(
@@ -83,7 +113,7 @@ class LiveHands(private val size: HandSize) {
                 keys,
             )
             val target = doubleArrayOf(goal.x, goal.y, goal.roll, goal.height, goal.yaw - Landing.yaw(goal.x, elbow))
-            val step = if (last.isNaN()) -1.0 else (time - last).coerceIn(0.0, 0.1)
+            step = if (last.isNaN()) -1.0 else (time - last).coerceIn(0.0, 0.1)
             last = time
             for (i in place.indices) {
                 if (step < 0) {
@@ -97,7 +127,11 @@ class LiveHands(private val size: HandSize) {
                 place[i] = target[i] + (off + pull * step) * fade
                 speed[i] = (speed[i] - STIFF * pull * step) * fade
             }
-            val palm = HandPoser.Palm(place[0], place[1], place[3] + minOf(20.0, abs(speed[0]) * 0.012), Landing.yaw(place[0], elbow) + place[4], place[2])
+            palm = HandPoser.Palm(place[0], place[1], place[3] + minOf(20.0, abs(speed[0]) * 0.012), Landing.yaw(place[0], elbow) + place[4], place[2])
+        }
+
+        fun pose(shift: Shift): HandPose {
+            val palm = palm.moved(shift)
             val pressed = BooleanArray(5)
             val quick = if (step < 0) 1.0 else 1 - Math.exp(-step * 45)
             for (f in 0..4) {

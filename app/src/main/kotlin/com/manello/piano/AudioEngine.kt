@@ -25,6 +25,11 @@ class AudioEngine(private val context: Context) {
     @Volatile var music: Player? = null
         private set
 
+    private var samples = emptyList<Sample>()
+
+    /** One more of the same piano that nobody hears, to put into a video. */
+    fun silent(): Player? = if (player == null) null else Player(samples, RATE)
+
     @Volatile private var running = false
     private var worker: Thread? = null
 
@@ -44,6 +49,7 @@ class AudioEngine(private val context: Context) {
         try {
             val samples = names.map { name -> pool.submit(Callable { if (cancelled()) null else decode(name) }) }.mapNotNull { it.get() }
             if (cancelled()) return
+            this.samples = samples
             music = Player(samples, RATE)
             player = Player(samples, RATE)
             Log.i("Manello", "Loaded ${samples.size} of ${names.size} sounds in ${(System.nanoTime() - began) / 1_000_000} ms")
@@ -194,11 +200,11 @@ class AudioEngine(private val context: Context) {
         return (key.last().digitToInt() + 1) * 12 + step + if (key[1] == 's') 1 else 0
     }
 
-    private companion object {
+    companion object {
         const val RATE = 44_100
-        const val BLOCK = 256
-        const val SECONDS = 9
-        const val PATIENCE = 20_000_000_000L
-        const val FOLDER = "piano"
+        private const val BLOCK = 256
+        private const val SECONDS = 9
+        private const val PATIENCE = 20_000_000_000L
+        private const val FOLDER = "piano"
     }
 }

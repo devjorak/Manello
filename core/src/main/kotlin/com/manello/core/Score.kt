@@ -57,7 +57,7 @@ object Engraver {
         val bars = ArrayList<Bar>()
         val anchors = ArrayList<Double>()
         val positions = ArrayList<Double>()
-        val perBar = split(measures, notes)
+        val perBar = split(measures, notes, song.isLoose)
         var x = HEADER
 
         for ((m, measure) in measures.withIndex()) {
@@ -107,7 +107,7 @@ object Engraver {
     }
 
     /** Rounds notes to a readable grid and cuts them at bar lines. */
-    private fun split(measures: List<Measure>, notes: List<PlayedNote>): List<List<Piece>> {
+    private fun split(measures: List<Measure>, notes: List<PlayedNote>, isLoose: Boolean): List<List<Piece>> {
         val out = List(measures.size) { ArrayList<Piece>() }
         if (measures.isEmpty()) return out
         // Each beat is read in sixteenths or in triplets, whichever fits its notes better.
@@ -115,13 +115,22 @@ object Engraver {
             fun error(grid: Double) = list.sumOf { Math.abs((it.note.beat - beat) * grid - Math.round((it.note.beat - beat) * grid)) / grid }
             error(6.0) + 1e-6 < error(4.0) * 0.6
         }
-        for ((i, p) in notes.withIndex()) {
-            val n = p.note
-            val whole = Math.floor(n.beat + 1e-6)
-            val grid = if (triplet.getValue(whole)) 6.0 else 4.0
-            var at = Math.round(n.beat * grid) / grid
-            val end = maxOf(at + 1 / grid, Math.round((n.beat + n.beats) * grid) / grid)
-            var m = measures.binarySearchBy(at + 1e-6) { it.beat }.let { if (it >= 0) it else -it - 2 }.coerceIn(0, measures.size - 1)
+        fun barAt(beat: Double) = measures.binarySearchBy(beat + 1e-6) { it.beat }.let { if (it >= 0) it else -it - 2 }.coerceIn(0, measures.size - 1)
+        val grids = notes.map { if (triplet.getValue(Math.floor(it.note.beat + 1e-6))) 6.0 else 4.0 }
+        val starts = DoubleArray(notes.size) { Math.round(notes[it].note.beat * grids[it]) / grids[it] }
+        val ends = DoubleArray(notes.size) { maxOf(starts[it] + 1 / grids[it], Math.round((notes[it].note.beat + notes[it].note.beats) * grids[it]) / grids[it]) }
+        if (isLoose) for (staff in 0..1) {
+            val mine = notes.indices.filter { staffOf(notes[it]) == staff }
+            if (mine.isEmpty()) continue
+            val plain = Notation.plainLengths(
+                DoubleArray(mine.size) { starts[mine[it]] }, DoubleArray(mine.size) { notes[mine[it]].note.beats }, IntArray(mine.size) { notes[mine[it]].note.pitch }, staff == 0,
+            ) { beat -> measures[barAt(beat)].let { it.beat + it.beats } }
+            for ((k, i) in mine.withIndex()) ends[i] = starts[i] + plain[k]
+        }
+        for (i in notes.indices) {
+            var at = starts[i]
+            val end = ends[i]
+            var m = barAt(at)
             var first = true
             while (m < measures.size && at < end - 1e-6) {
                 val stop = minOf(end, measures[m].beat + measures[m].beats)

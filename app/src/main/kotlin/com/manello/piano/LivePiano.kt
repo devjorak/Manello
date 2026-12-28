@@ -37,9 +37,12 @@ class LivePiano(size: HandSize, private val onKey: (Trail) -> Unit = {}, private
     /** Seconds on the clock that every key is timed with. */
     fun clock() = (System.nanoTime() - began) / 1e9
 
-    /** Everything here is called on the main thread. */
-    fun press(pitch: Int, velocity: Int) {
-        val at = clock()
+    /**
+     * Everything here is called on the main thread, which may be a little late. [nano] is the
+     * [System.nanoTime] at which the key really moved.
+     */
+    fun press(pitch: Int, velocity: Int, nano: Long = System.nanoTime()) {
+        val at = (nano - began) / 1e9
         thinker.execute {
             val n = brain.press(pitch, velocity, at)
             val down = brain.held()
@@ -52,8 +55,8 @@ class LivePiano(size: HandSize, private val onKey: (Trail) -> Unit = {}, private
         }
     }
 
-    fun lift(pitch: Int) {
-        val at = clock()
+    fun lift(pitch: Int, nano: Long = System.nanoTime()) {
+        val at = (nano - began) / 1e9
         thinker.execute {
             brain.lift(pitch, at)
             main.post {

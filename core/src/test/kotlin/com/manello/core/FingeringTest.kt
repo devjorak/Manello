@@ -1,6 +1,7 @@
 package com.manello.core
 
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import org.junit.Test
 
 /** Fingerings every piano method book agrees on. */
@@ -62,5 +63,46 @@ class FingeringTest {
         val f = FingeringSolver(s, HandSize.MEDIUM).solve()
         assertEquals(setOf(right), f.notes.filter { it.note.pitch >= 72 }.map { it.hand }.toSet())
         assertEquals(setOf(left), f.notes.filter { it.note.pitch < 60 }.map { it.hand }.toSet())
+    }
+
+    @Test fun `the user can choose a finger and the hand adapts`() {
+        val song = Demos.all.first { it.id == "elise" }.song()
+        val before = Analyzer.analyze(song, HandSize.MEDIUM)
+        val at = before.fingering.notes.indexOfFirst { it.hand == Hand.RIGHT && it.note.start > 2 }
+        val old = before.fingering.notes[at]
+        val other = (1..5).filter { it != old.finger }.mapNotNull { f -> Analyzer.refinger(before, at, Hand.RIGHT, f, emptySet())?.let { f to it } }
+        assertTrue("no other finger works at all", other.isNotEmpty())
+        for ((finger, after) in other) {
+            assertEquals(finger, after.fingering.notes[at].finger)
+            assertTrue(after.canPlay)
+            assertTrue(Referee.check(after.song, after.fingering, HandSize.MEDIUM, 1.0).isEmpty())
+            // Kept as a plan, it comes back the same.
+            val again = Analyzer.analyze(song, HandSize.MEDIUM, after.plan)
+            assertEquals(after.fingering.notes.map { it.finger }, again.fingering.notes.map { it.finger })
+            // And the best one is one step away.
+            assertEquals(old.finger, Analyzer.refinger(after, at, null, 0, emptySet())!!.fingering.notes[at].finger)
+        }
+    }
+
+    @Test fun `a finger that can't be there in time is refused`() {
+        val chord = listOf(60, 64, 67, 72)
+        val song = Song("Chord", chord.map { Note(it, 0.0, 1.0, writtenFor = Hand.RIGHT) }, listOf(Track(0, "Piano", 0, false, 4)), listOf(Measure(0.0, 4.0, 4, 4, 0)), TempoMap(emptyList()))
+        val a = Analyzer.analyze(song, HandSize.MEDIUM)
+        // The little finger can't play the lowest key while the rest of the hand is above it.
+        assertEquals(null, Analyzer.refinger(a, 0, Hand.RIGHT, 5, setOf(1, 2, 3)))
+    }
+
+    @Test fun `notes are called what people call them`() {
+        val letters = NoteLabels(names = NameStyle.LETTERS)
+        assertEquals("C", letters.name(60))
+        assertEquals("C♯", letters.name(61))
+        assertEquals("D♭", letters.name(61, isFlatKey = true))
+        assertEquals("D♭", letters.name(61, alter = -1))
+        assertEquals("E♯", letters.name(65, alter = 1))
+        assertEquals("F", letters.copy(accidentals = Accidentals.SHARPS).name(65, alter = 1))
+        assertEquals("ファ♯", NoteLabels(names = NameStyle.KANA).name(66))
+        assertEquals("シ♭", NoteLabels(names = NameStyle.KANA, accidentals = Accidentals.FLATS).name(70, alter = 1))
+        assertEquals("Sol", NoteLabels(names = NameStyle.SOLFEGE).name(67))
+        assertEquals("", NoteLabels().name(67))
     }
 }

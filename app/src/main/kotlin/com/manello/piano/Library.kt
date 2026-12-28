@@ -3,8 +3,15 @@ package com.manello.piano
 import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
+import com.manello.core.Accidentals
+import com.manello.core.HandLook
 import com.manello.core.HandSize
+import com.manello.core.Level
+import com.manello.core.Meter
+import com.manello.core.NameStyle
+import com.manello.core.NoteLabels
 import com.manello.core.Plan
+import com.manello.core.Reading
 import com.manello.core.SongFormatException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -23,6 +30,11 @@ class Library(private val context: Context) {
         get() = HandSize.entries.firstOrNull { it.name == settings.getString("handSize", null) } ?: HandSize.MEDIUM
         set(value) = settings.edit().putString("handSize", value.name).apply()
 
+    /** Which hands play, and in which colours. */
+    var hands: HandLook
+        get() = HandLook.of(settings.getString("hands", null))
+        set(value) = settings.edit().putString("hands", value.code()).apply()
+
     /** Which picture is behind the music, and how clearly it shows, from 0 to 1. */
     var picture: String
         get() = settings.getString("picture", null) ?: Pictures.AUTO
@@ -30,6 +42,56 @@ class Library(private val context: Context) {
     var pictureStrength: Float
         get() = settings.getFloat("pictureStrength", 0.55f)
         set(value) = settings.edit().putFloat("pictureStrength", value).apply()
+
+    /** What the falling notes say. */
+    var labels: NoteLabels
+        get() = NoteLabels(
+            settings.getBoolean("fingerNumbers", true),
+            NameStyle.entries.firstOrNull { it.name == settings.getString("names", null) } ?: NameStyle.NONE,
+            Accidentals.entries.firstOrNull { it.name == settings.getString("accidentals", null) } ?: Accidentals.WRITTEN,
+        )
+        set(value) = settings.edit().putBoolean("fingerNumbers", value.fingers).putString("names", value.names.name).putString("accidentals", value.accidentals.name).apply()
+    var pianoVolume: Float
+        get() = settings.getFloat("pianoVolume", 1f)
+        set(value) = settings.edit().putFloat("pianoVolume", value).apply()
+
+    // ---- What is remembered about each piece ----
+
+    private val pieces = context.getSharedPreferences("pieces", Context.MODE_PRIVATE)
+
+    fun level(id: String): Level = Level.entries.firstOrNull { it.name == pieces.getString("level $id", null) } ?: Level.ORIGINAL
+    fun keepLevel(id: String, level: Level) = pieces.edit().putString("level $id", level.name).apply()
+
+    /** How the user wants a MIDI file to be written down. */
+    fun reading(id: String) = Reading(Meter.entries.firstOrNull { it.name == pieces.getString("meter $id", null) }, pieces.getFloat("scale $id", 1f).toDouble())
+    fun keepReading(id: String, reading: Reading) =
+        pieces.edit().putString("meter $id", reading.meter?.name).putFloat("scale $id", reading.scale.toFloat()).apply()
+
+    /** Best share of right keys so far, in percent. */
+    fun best(id: String, level: Level): Int? = pieces.getInt("best $id $level", -1).takeIf { it >= 0 }
+    fun keepBest(id: String, level: Level, percent: Int) = pieces.edit().putInt("best $id $level", percent).apply()
+
+    var favourites: List<String>
+        get() = list("favourites")
+        set(value) = pieces.edit().putString("favourites", value.joinToString("\n")).apply()
+
+    /** Pieces that were opened lately, the last one first. */
+    var recent: List<String>
+        get() = list("recent")
+        set(value) = pieces.edit().putString("recent", value.take(12).joinToString("\n")).apply()
+
+    private fun list(name: String) = pieces.getString(name, null).orEmpty().split("\n").filter { it.isNotEmpty() }
+
+    /** The part of a background song to play, in seconds, or null for all of it. */
+    fun trim(music: String): ClosedFloatingPointRange<Double>? =
+        settings.getString("trim $music", null)?.split(' ')?.mapNotNull { it.toDoubleOrNull() }?.takeIf { it.size == 2 && it[0] < it[1] }?.let { it[0]..it[1] }
+    fun keepTrim(music: String, part: ClosedFloatingPointRange<Double>?) =
+        settings.edit().putString("trim $music", part?.let { "${it.start} ${it.endInclusive}" }).apply()
+
+    /** The background goes on while a piece is open. */
+    var musicInPieces: Boolean
+        get() = settings.getBoolean("musicInPieces", false)
+        set(value) = settings.edit().putBoolean("musicInPieces", value).apply()
 
     /** Music in the background. It is off until somebody wants it. */
     var music: String
@@ -63,6 +125,10 @@ class Library(private val context: Context) {
     fun remove(id: String) {
         save(entries().filter { it.id != id })
         File(folder, id).delete()
+        File(context.filesDir, "fingers").listFiles()?.forEach { if (it.name.startsWith(id)) it.delete() }
+        favourites -= id
+        recent -= id
+        pieces.edit().apply { for (key in pieces.all.keys) if (key.split(' ').getOrNull(1) == id) remove(key) }.apply()
     }
 
     fun bytes(entry: Entry): ByteArray = File(folder, entry.id).readBytes()
@@ -80,6 +146,22 @@ class Library(private val context: Context) {
         file.parentFile!!.parentFile!!.listFiles()?.forEach { if (it != file.parentFile) it.deleteRecursively() }
         file.parentFile!!.mkdirs()
         file.writeText(plan.encode())
+    }
+
+    // ---- Fingers that the user chose ----
+
+    private fun fingerFile(kind: String, size: HandSize) = File(File(context.filesDir, "fingers").apply { mkdirs() }, "$kind-$size")
+
+    /** The user's own fingering of a piece, and which of its notes the user decided. */
+    fun ownFingers(kind: String, size: HandSize): Pair<Plan, Set<Int>>? {
+        val text = fingerFile(kind, size).takeIf { it.exists() }?.readText() ?: return null
+        val plan = Plan.decode(text.substringAfter('\n')) ?: return null
+        return plan to text.substringBefore('\n').split(' ').mapNotNull { it.toIntOrNull() }.toSet()
+    }
+
+    fun keepOwnFingers(kind: String, size: HandSize, plan: Plan, own: Set<Int>) {
+        val file = fingerFile(kind, size)
+        if (own.isEmpty()) file.delete() else file.writeText(own.joinToString(" ") + "\n" + plan.encode())
     }
 
     private fun save(entries: List<Entry>) {

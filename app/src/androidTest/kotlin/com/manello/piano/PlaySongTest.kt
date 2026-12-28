@@ -3,6 +3,14 @@ package com.manello.piano
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.util.Log
+import android.graphics.Bitmap
+import android.media.MediaMetadataRetriever
+import com.manello.core.Finish
+import com.manello.core.HandLook
+import com.manello.core.HandStyle
+import com.manello.piano.ui.VideoPlan
+import com.manello.piano.ui.VideoShape
+import com.manello.piano.ui.VideoState
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasClickAction
@@ -191,6 +199,67 @@ class PlaySongTest {
         }
     }
 
+    @Test fun aPhoneOnItsSideShowsBothHands() {
+        open("Für Elise")
+        waitForVerdict("Possible")
+        compose.runOnUiThread { if (model.isFollowing) model.follow(false) }
+        compose.onNodeWithContentDescription("Turn the screen").performClick()
+        runUntil(4) { false }
+        for ((i, second) in listOf(2.0, 39.0, 121.7).withIndex()) {
+            compose.runOnUiThread { model.seek(second) }
+            picture("wide-$i")
+        }
+        compose.onNodeWithContentDescription("Options").performClick()
+        picture("wide-options")
+        compose.onNodeWithContentDescription("Close").performClick()
+        runUntil(1) { false }
+        compose.onNodeWithContentDescription("Turn the screen").performClick()
+        runUntil(3) { false }
+    }
+
+    /** Films a few seconds and looks at the film. */
+    private fun film(title: String, name: String, plan: VideoPlan, look: HandLook) {
+        open(title)
+        waitForVerdict("Possible")
+        assertTrue("no piano sounds", runUntil(60) { model.isReady })
+        compose.runOnUiThread {
+            if (model.isFollowing) model.follow(false)
+            model.look.changeHands(look)
+            model.makeVideo(plan)
+        }
+        assertTrue("still ${model.studio.state}", runUntil(240) { model.studio.state !is VideoState.Making })
+        val state = model.studio.state
+        assertTrue("failed: ${(state as? VideoState.Failed)?.reason}", state is VideoState.Ready && state.isInGallery)
+        picture("video-$name-done")
+        val file = File(File(compose.activity.cacheDir, "videos"), (state as VideoState.Ready).name)
+        val reader = MediaMetadataRetriever()
+        reader.setDataSource(file.path)
+        val length = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toInt() / 1000.0
+        assertEquals(plan.to - plan.from + VideoMaker.LEAD + VideoMaker.CUT_TAIL, length, 0.3)
+        assertEquals("yes", reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO))
+        val folder = compose.activity.getExternalFilesDir(null)!!
+        for ((i, at) in listOf(0.8, 2.6).withIndex()) {
+            val frame = reader.getFrameAtTime((at * 1e6).toLong(), MediaMetadataRetriever.OPTION_CLOSEST)!!
+            Log.i("Manello", "Film $name is ${frame.width} by ${frame.height}, $length s, ${file.length() / 1000} kB")
+            assertEquals(plan.shape.width / plan.shape.height.toDouble(), frame.width / frame.height.toDouble(), 0.01)
+            // The hands are there, with their skin.
+            assertTrue("no picture", (0 until 200).map { frame.getPixel(frame.width * it / 200, frame.height * 8 / 10) }.toSet().size > 20)
+            val shot = File(folder, "shot.png")
+            shot.outputStream().use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) }
+            InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("cp ${shot.path} /sdcard/film-$name-$i.png")
+                .let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { out -> out.readBytes() } }
+        }
+        reader.release()
+        compose.runOnUiThread {
+            model.studio.close()
+            model.look.changeHands(HandLook())
+        }
+    }
+
+    @Test fun aVideoForAPhone() = film("Midnight Carousel", "tall", VideoPlan(VideoShape.TALL, 0.0, 2.0), HandLook())
+
+    @Test fun aWideVideoWithSheetMusic() = film("Canon in D", "wide", VideoPlan(VideoShape.WIDE, 12.0, 14.0, hasSheet = true), HandLook(HandStyle.ANIME, 1))
+
     @Test fun playingBecomesSheetMusic() {
         compose.mainClock.autoAdvance = false
         compose.runOnUiThread { model.freePlay() }
@@ -229,7 +298,19 @@ class PlaySongTest {
     @Test fun homeAndBackgrounds() {
         picture("home")
         compose.mainClock.autoAdvance = true
-        compose.onNodeWithContentDescription("Background and music").performClick()
+        compose.onNodeWithContentDescription("Hands, picture and music").performClick()
+        // The hands in the preview never rest.
+        compose.mainClock.autoAdvance = false
+        for (style in HandStyle.entries) {
+            compose.runOnUiThread { model.look.changeHands(HandLook(style, 0)) }
+            picture("hands-${style.name.lowercase()}")
+        }
+        compose.runOnUiThread { model.look.changeHands(HandLook(HandStyle.GLAM, 3, 2, Finish.GALAXY)) }
+        picture("hands-galaxy")
+        compose.runOnUiThread { model.look.changeHands(HandLook()) }
+        compose.onNodeWithText("Picture").performClick()
+        runUntil(1) { false }
+        compose.mainClock.autoAdvance = true
         compose.onNodeWithTag("pictures").performScrollToNode(hasText("Candlelight"))
         compose.onNodeWithText("Candlelight").performClick()
         assertEquals("candles", model.picture)

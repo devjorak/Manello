@@ -10,9 +10,18 @@ object Demos {
         Demo("prelude", "Prelude in C major", "Bach") { prelude() },
         Demo("carousel", "Midnight Carousel", "Dark waltz, made for Manello") { carousel() },
         Demo("threehands", "Three Hands Needed", "Made to be impossible") { threeHands() },
-    )
+    ) + Tunes.all
 
-    private class Writer(val title: String, private val bpm: Double, private val top: Int, private val bottom: Int, private val pickup: Double = 0.0) {
+    internal fun pitch(name: String): Int {
+        val step = intArrayOf(9, 11, 0, 2, 4, 5, 7)[name[0] - 'A']
+        return (name.last().digitToInt() + 1) * 12 + step + name.count { it == '#' } - name.count { it == 'b' }
+    }
+
+    internal class Writer(
+        val title: String, private val bpm: Double, private val top: Int, private val bottom: Int, private val pickup: Double = 0.0,
+        /** Sharps in the key when positive, flats when negative. */
+        private val fifths: Int = 0,
+    ) {
         private val notes = ArrayList<Note>()
 
         /** "E4 F4/2 C3+E3/4": keys joined by "+", a new length in quarter notes after "/", "-" is a rest. */
@@ -31,18 +40,16 @@ object Demos {
             return this
         }
 
-        private fun pitch(name: String): Int {
-            val step = intArrayOf(9, 11, 0, 2, 4, 5, 7)[name[0] - 'A']
-            return (name.last().digitToInt() + 1) * 12 + step + name.count { it == '#' } - name.count { it == 'b' }
-        }
-
         fun song(): Song {
+            // Two hands can't share a key. The right one has the tune, so it wins.
+            val right = notes.filter { it.track == 0 }
+            notes.removeAll { n -> n.track == 1 && right.any { it.pitch == n.pitch && it.beat < n.beat + n.beats - 1e-6 && it.beat + it.beats > n.beat + 1e-6 } }
             val sorted = notes.sortedWith(noteOrder)
             val full = top * 4.0 / bottom
             val total = sorted.maxOf { it.beat + it.beats }
             val measures = ArrayList<Measure>()
-            if (pickup > 0) measures += Measure(0.0, pickup, top, bottom, 0)
-            while (measures.sumOf { it.beats } < total - 1e-6) measures += Measure(measures.sumOf { it.beats }, full, top, bottom, 0)
+            if (pickup > 0) measures += Measure(0.0, pickup, top, bottom, fifths)
+            while (measures.sumOf { it.beats } < total - 1e-6) measures += Measure(measures.sumOf { it.beats }, full, top, bottom, fifths)
             val tracks = listOf(
                 Track(0, "Right hand", 0, false, notes.count { it.track == 0 }),
                 Track(1, "Left hand", 0, false, notes.count { it.track == 1 }),
@@ -60,7 +67,7 @@ object Demos {
         val verse = "Dm Dm Bb Bb Gm Gm A A Dm F Bb Gm Eo A Dm Dm"
         val bridge = "F C Gm Dm Bb F Eo A F C Gm Dm Gm Dm A Dm"
         val left = "$verse $bridge $verse".split(' ').dropLast(1).joinToString(" ") { chords.getValue(it) }
-        return Writer("Midnight Carousel", 176.0, 3, 4)
+        return Writer("Midnight Carousel", 176.0, 3, 4, fifths = -1)
             .part(
                 Hand.RIGHT, 92,
                 """A4/1 D5/0.5 E5 F5/1  E5/0.5 F5 E5/1 D5  D5/1.5 C#5/0.5 D5/1  F5/2 D5/1

@@ -128,4 +128,16 @@ class HandTest {
             }
         }
     }
+
+    @Test fun `the well-known tunes fit their bars and can be played`() {
+        assertEquals(Tunes.all.map { it.id }.toSet(), Tunes.sections.flatMap { it.second }.toSet())
+        for (t in Tunes.all) {
+            val song = t.song()
+            // A tune with a wrong note length would drift away from its own left hand.
+            val ends = Hand.entries.map { h -> song.notes.filter { it.writtenFor == h }.maxOf { it.beat + it.beats } }
+            assertEquals(t.title, ends[0], ends[1], 1.01)
+            val a = Analyzer.analyze(song, HandSize.SMALL)
+            assertTrue("${t.title}: ${a.verdict}, ${a.fingering.problems.firstOrNull()?.message}", a.canPlay)
+        }
+    }
 }

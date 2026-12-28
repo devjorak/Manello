@@ -98,6 +98,8 @@ internal object Landing {
     fun roll(fingers: List<Int>) = if (fingers.isEmpty()) 0.0 else (fingers.average() - 2) * 0.045
 }
 
+internal fun HandPoser.Palm.moved(s: Shift) = HandPoser.Palm(x + s.out, y + s.deep, height + s.up, yaw, roll)
+
 internal fun ease(u: Double): Double {
     val v = u.coerceIn(0.0, 1.0)
     return v * v * (3 - 2 * v)
@@ -333,9 +335,29 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
         }
     }
 
-    fun at(time: Double): HandPose? {
+    /** Where the middle finger rests: along the keys, in the mirror for a left hand, and into them. */
+    internal fun placeAt(time: Double): Pair<Double, Double> = knotAt(time).let { it.x to it.y }
+
+    /** Whether every finger that holds a key can still do so after [shift]. */
+    internal fun canShift(time: Double, shift: Shift): Boolean {
+        val palm = palmAt(time).moved(shift)
+        val tips = DoubleArray(15)
+        for (f in 0..4) {
+            val list = presses[f]
+            val found = list.binarySearchBy(time) { it.from }
+            val p = list.getOrNull(if (found >= 0) found else -found - 2) ?: continue
+            if (time >= p.to) continue
+            set(tips, f, p.x, p.y, Landing.down(p.black))
+            if (poser.restrain(f, palm, tips, true) > 0.3) return false
+        }
+        return true
+    }
+
+    fun at(time: Double): HandPose? = at(time, null)
+
+    internal fun at(time: Double, shift: Shift?): HandPose? {
         if (knots.isEmpty()) return null
-        val palm = palmAt(time)
+        val palm = palmAt(time).let { if (shift == null) it else it.moved(shift) }
         val tips = DoubleArray(15)
         val busy = DoubleArray(5)
         val pressed = BooleanArray(5) { f -> finger(f, time, palm, tips, busy) }
