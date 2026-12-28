@@ -4,11 +4,13 @@ import android.net.Uri
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.hasContentDescription
+import androidx.compose.ui.test.hasScrollAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.ViewModelProvider
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -23,10 +25,15 @@ class PlaySongTest {
 
     private val model get() = ViewModelProvider(compose.activity)[AppModel::class.java]
 
+    private fun open(title: String) {
+        compose.onNode(hasScrollAction()).performScrollToNode(hasText(title))
+        compose.onNodeWithText(title).performClick()
+    }
+
     @Test fun demoPlaysAndTimeMoves() {
-        compose.onNodeWithText("Ode to Joy").performClick()
+        open("Ode to Joy")
         compose.waitUntilAtLeastOneExists(hasText("Possible"), 30_000)
-        // The screen redraws for as long as the song is open, so drive the clock by hand.
+        // The screen redraws for as long as the song plays, so drive the clock by hand.
         compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription("Play").performClick()
         val end = System.currentTimeMillis() + 15_000
@@ -34,11 +41,14 @@ class PlaySongTest {
             compose.mainClock.advanceTimeByFrame()
             Thread.sleep(16)
         }
-        assertTrue("stuck at ${model.time}", model.time >= 2.0)
+        val reached = model.time
+        compose.runOnUiThread { model.togglePlay() }
+        compose.mainClock.autoAdvance = true
+        assertTrue("stuck at $reached", reached >= 2.0)
     }
 
     @Test fun impossibleSongSaysSo() {
-        compose.onNodeWithText("Three Hands Needed").performClick()
+        open("Three Hands Needed")
         compose.waitUntilAtLeastOneExists(hasText("Not possible"), 30_000)
     }
 

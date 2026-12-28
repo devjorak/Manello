@@ -87,7 +87,8 @@ private fun App(model: AppModel) {
         is AppModel.Screen.Playing -> {
             BackHandler(onBack = model::home)
             KeepScreenOn()
-            LaunchedEffect(Unit) { while (true) withFrameNanos { model.onFrame() } }
+            // Nothing moves while the song is paused, so let the screen rest.
+            LaunchedEffect(model.isPlaying) { while (model.isPlaying) withFrameNanos { model.onFrame() } }
             SongScreen(screen.song, model, musicFont, model::changeHandSize, model::home)
         }
     }

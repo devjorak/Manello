@@ -112,7 +112,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
 
     private fun start(title: String, block: suspend () -> Unit) {
         work?.cancel()
-        audio.player?.pause()
+        stopPlaying()
         screen = Screen.Working(title)
         work = viewModelScope.launch {
             try {
@@ -159,7 +159,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
 
     fun home() {
         work?.cancel()
-        audio.player?.pause()
+        stopPlaying()
         current = null
         screen = Screen.Home
     }
@@ -188,7 +188,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     /** After a jump the speaker still has old sound queued. Until then, show the target. */
     private var settleAt = 0L
 
-    /** Called for every drawn frame. */
+    /** Called for every drawn frame while the song plays. */
     fun onFrame() {
         val p = audio.player ?: return
         if (System.nanoTime() < settleAt) return
@@ -202,7 +202,18 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
 
     override fun togglePlay() {
         val p = audio.player ?: return
-        if (p.isPlaying) p.pause() else p.play()
+        if (isPlaying) {
+            stopPlaying()
+        } else {
+            settle()
+            isPlaying = true
+            p.play()
+        }
+    }
+
+    private fun stopPlaying() {
+        isPlaying = false
+        audio.player?.pause()
     }
 
     override fun seek(second: Double) {
@@ -238,7 +249,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     fun onVisible() = audio.start()
 
     fun onHidden() {
-        audio.player?.pause()
+        stopPlaying()
         audio.stop()
     }
 
