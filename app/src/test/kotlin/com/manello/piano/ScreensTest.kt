@@ -54,6 +54,8 @@ import java.io.File
 
 private const val PORTRAIT = "w411dp-h891dp-440dpi"
 private const val LANDSCAPE = "w891dp-h411dp-land-440dpi"
+private const val SMALL = "w640dp-h320dp-land-320dpi"
+private const val SMALL_PORTRAIT = "w320dp-h640dp-320dpi"
 private const val TABLET = "w1280dp-h800dp-land-240dpi"
 
 /** Draws every screen for real and saves pictures in app/build/screens. */
@@ -179,6 +181,14 @@ class ScreensTest {
         compose.onNodeWithText("Save").performClick()
         assertEquals("", writing.saved)
     }
+
+    @Test @Config(qualifiers = SMALL) fun `writing on a small phone`() {
+        compose.setContent { App { FreePlayScreen(FakePlay("Digital Piano", 40.0), FakeWriting(true), musicFont, {}, picture = "hall") } }
+        compose.onNodeWithText("Done").assertExists()
+        save("writing-small")
+    }
+
+    @Test @Config(qualifiers = SMALL_PORTRAIT) fun `song on a small phone`() { show("prelude-small", "prelude", 7.3) }
 
     @Test @Config(qualifiers = LANDSCAPE) fun `leaving with unsaved notes asks first`() {
         var left = false

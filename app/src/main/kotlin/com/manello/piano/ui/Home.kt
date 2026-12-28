@@ -150,7 +150,7 @@ private fun Hero(picture: String?, height: Dp, top: Dp, side: Dp, onOpenFile: ()
             Text("Manello", style = MaterialTheme.typography.displayMedium, color = Palette.Ivory)
             Text("See the best finger for every note.", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyLarge, color = Palette.Ivory.copy(alpha = 0.85f))
             Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-                Action("Play the piano", "With hands beside you", Icons.Keys, Palette.Gold, Palette.Ink, Modifier.weight(1f), onFreePlay)
+                Action("Play the piano", "With both hands", Icons.Keys, Palette.Gold, Palette.Ink, Modifier.weight(1f), onFreePlay)
                 Action("Open a file", "MIDI or MusicXML", Icons.Open, Palette.Raised, Palette.Ivory, Modifier.weight(1f), onOpenFile)
             }
         }
@@ -160,7 +160,7 @@ private fun Hero(picture: String?, height: Dp, top: Dp, side: Dp, onOpenFile: ()
 @Composable
 private fun Action(title: String, detail: String, icon: ImageVector, color: Color, text: Color, modifier: Modifier, onClick: () -> Unit) {
     Surface(onClick, modifier.height(104.dp), shape = RoundedCornerShape(20.dp), color = color, contentColor = text) {
-        Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), verticalArrangement = Arrangement.SpaceBetween) {
+        Column(Modifier.padding(horizontal = 12.dp, vertical = 12.dp), verticalArrangement = Arrangement.SpaceBetween) {
             Icon(icon, null, Modifier.size(26.dp))
             Column {
                 Text(title, style = MaterialTheme.typography.titleMedium, maxLines = 1, overflow = TextOverflow.Ellipsis)

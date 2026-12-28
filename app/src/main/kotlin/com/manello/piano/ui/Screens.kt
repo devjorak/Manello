@@ -228,19 +228,28 @@ fun SongScreen(
         Backdrop(picture, pictureStrength)
         BoxWithConstraints(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
         val short = maxHeight < 480.dp
+        // An upright phone has no room for the title beside everything else.
+        val narrow = maxWidth < 480.dp
         Column(Modifier.fillMaxSize()) {
-            Row(Modifier.fillMaxWidth().height(if (short) 48.dp else 64.dp), verticalAlignment = Alignment.CenterVertically) {
+            Row(Modifier.fillMaxWidth().height(if (short || narrow) 48.dp else 64.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onBack) { Icon(Icons.Back, "Back to songs", tint = Palette.Ivory) }
                 Column(Modifier.weight(1f)) {
                     Text(song.title, style = MaterialTheme.typography.titleMedium, color = Palette.Ivory, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    if (!short && song.about.isNotEmpty()) {
+                    if (!short && !narrow && song.about.isNotEmpty()) {
                         Text(song.about, style = MaterialTheme.typography.bodySmall, color = Palette.Ivory.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
                     }
                 }
-                if (transport.piano != null) PianoBadge("MIDI")
-                VerdictChip(analysis) { details = true }
+                if (!narrow) {
+                    if (transport.piano != null) PianoBadge("MIDI")
+                    VerdictChip(analysis) { details = true }
+                }
                 if (onWide != null) IconButton(onWide) { Icon(Icons.Turn, "Turn the screen", tint = Palette.Ivory) }
                 IconButton(onLook) { Icon(Icons.Look, "Background and music", tint = Palette.Ivory) }
+            }
+            if (narrow) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
+                Text(song.about, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Palette.Ivory.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                if (transport.piano != null) PianoBadge("MIDI")
+                VerdictChip(analysis) { details = true }
             }
             BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
                 val all = maxHeight

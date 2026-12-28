@@ -5,7 +5,9 @@ import android.net.Uri
 import android.util.Log
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasAnyDescendant
 import androidx.compose.ui.test.hasClickAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasSetTextAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -14,6 +16,7 @@ import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
+import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTextReplacement
 import androidx.lifecycle.ViewModelProvider
 import androidx.test.platform.app.InstrumentationRegistry
@@ -63,6 +66,7 @@ class PlaySongTest {
         open("Ode to Joy")
         waitForVerdict("Possible")
         compose.runOnUiThread { if (model.isFollowing) model.follow(false) }
+        runUntil(1) { false }
         compose.onNodeWithContentDescription("Play").performClick()
         // Includes the wait for the piano sounds, which are slow to unpack on an emulator.
         val end = System.currentTimeMillis() + 60_000
@@ -227,6 +231,7 @@ class PlaySongTest {
         picture("home")
         compose.mainClock.autoAdvance = true
         compose.onNodeWithContentDescription("Background and music").performClick()
+        compose.onNode(hasScrollToNodeAction() and hasAnyDescendant(hasText("My photo")) and !hasAnyDescendant(hasText("Off"))).performScrollToNode(hasText("Candlelight"))
         compose.onNodeWithText("Candlelight").performClick()
         assertEquals("candles", model.picture)
         picture("look")
