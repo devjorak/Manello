@@ -153,7 +153,7 @@ private fun Hero(picture: String?, height: Dp, top: Dp, side: Dp, onOpenFile: ()
             ),
         )
         IconButton(onLook, Modifier.align(Alignment.TopEnd).padding(top = top + 8.dp, end = 12.dp).background(Palette.Night.copy(alpha = 0.5f), CircleShape)) {
-            Icon(Icons.Photo, "Background and music", tint = Palette.Ivory)
+            Icon(Icons.Paint, "Hands, picture and music", tint = Palette.Ivory)
         }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = side)) {
             Text("Manello", style = MaterialTheme.typography.displayMedium, color = Palette.Ivory)

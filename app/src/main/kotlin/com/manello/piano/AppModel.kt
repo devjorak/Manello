@@ -16,6 +16,7 @@ import com.manello.core.Analyzer
 import com.manello.core.Engraver
 import com.manello.core.Follower
 import com.manello.core.Hand
+import com.manello.core.HandLook
 import com.manello.core.HandPose
 import com.manello.core.HandSize
 import com.manello.core.Level
@@ -471,6 +472,14 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     // ---- Look and sound ----
 
     val look = object : LookChoices {
+        override var hands by mutableStateOf(library.hands)
+            private set
+
+        override fun changeHands(value: HandLook) {
+            hands = value
+            library.hands = value
+        }
+
         override val picture get() = this@AppModel.picture
         override val pictureStrength get() = this@AppModel.pictureStrength
         override fun choosePicture(id: String) = this@AppModel.choosePicture(id)
@@ -704,7 +713,8 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         live.time // Keeps the picture moving while the song waits.
         if (astray < 0.01) return planned
         val real = live.hands()
-        return Hand.entries.mapNotNull { hand ->
+        // The hand that passes over the other stays last.
+        return (if (astray < 0.5 && planned.size == 2) planned else real).map { it.hand }.mapNotNull { hand ->
             val a = planned.firstOrNull { it.hand == hand }
             val b = real.firstOrNull { it.hand == hand }
             if (a != null && b != null) a.towards(b, astray) else b ?: a

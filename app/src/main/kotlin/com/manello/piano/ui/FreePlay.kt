@@ -142,7 +142,7 @@ fun FreePlayScreen(
                             Text(if (isWide) "Write sheet music" else "Write", style = MaterialTheme.typography.labelLarge)
                         }
                     }
-                    IconButton(onLook) { Icon(Icons.Photo, "Background and music", tint = Palette.Ivory) }
+                    IconButton(onLook) { Icon(Icons.Paint, "Hands, picture and music", tint = Palette.Ivory) }
                 }
                 if (writing.isOn) {
                     val sheet = writing.sheet

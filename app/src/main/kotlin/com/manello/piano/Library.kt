@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.manello.core.Accidentals
+import com.manello.core.HandLook
 import com.manello.core.HandSize
 import com.manello.core.Level
 import com.manello.core.Meter
@@ -28,6 +29,11 @@ class Library(private val context: Context) {
     var handSize: HandSize
         get() = HandSize.entries.firstOrNull { it.name == settings.getString("handSize", null) } ?: HandSize.MEDIUM
         set(value) = settings.edit().putString("handSize", value.name).apply()
+
+    /** Which hands play, and in which colours. */
+    var hands: HandLook
+        get() = HandLook.of(settings.getString("hands", null))
+        set(value) = settings.edit().putString("hands", value.code()).apply()
 
     /** Which picture is behind the music, and how clearly it shows, from 0 to 1. */
     var picture: String

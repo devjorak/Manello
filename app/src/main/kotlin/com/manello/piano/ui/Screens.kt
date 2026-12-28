@@ -354,7 +354,7 @@ private fun TopBar(
             if (transport.isFavourite) Icon(Icons.Heart, "Remove from favourites", tint = Palette.Gold) else Icon(Icons.HeartLine, "Add to favourites", tint = Palette.Ivory)
         }
         if (onWide != null) IconButton(onWide) { Icon(Icons.Turn, "Turn the screen", tint = Palette.Ivory) }
-        IconButton(onLook) { Icon(Icons.Photo, "Background and music", tint = Palette.Ivory) }
+        IconButton(onLook) { Icon(Icons.Paint, "Hands, picture and music", tint = Palette.Ivory) }
     }
     if (narrow) Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 12.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         Text(song.about, Modifier.weight(1f), style = MaterialTheme.typography.bodyMedium, color = Palette.Ivory.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -528,8 +528,8 @@ private fun Options(song: LoadedSong, transport: Transport, view: View, onView: 
                                 onLook()
                             }.heightIn(min = 56.dp).padding(horizontal = 20.dp), verticalAlignment = Alignment.CenterVertically,
                         ) {
-                            Icon(Icons.Photo, null, Modifier.padding(end = 16.dp).size(24.dp), tint = Palette.Gold)
-                            Text("Background and music", style = MaterialTheme.typography.bodyLarge, color = Palette.Gold)
+                            Icon(Icons.Paint, null, Modifier.padding(end = 16.dp).size(24.dp), tint = Palette.Gold)
+                            Text("Hands, picture and music", style = MaterialTheme.typography.bodyLarge, color = Palette.Gold)
                         }
                     }
                 }

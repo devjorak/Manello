@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateMapOf
 import androidx.compose.runtime.remember
@@ -42,8 +43,9 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
 import com.manello.core.Camera
+import com.manello.core.Duet
 import com.manello.core.Hand
-import com.manello.core.HandMotion
+import com.manello.core.HandLook
 import com.manello.core.HandPose
 import com.manello.core.HandSize
 import com.manello.core.Keyboard
@@ -52,6 +54,9 @@ import com.manello.core.Note
 import com.manello.core.NoteLabels
 import com.manello.core.PlayedNote
 import com.manello.core.pitchName
+
+/** The hands that play everywhere in the app. */
+val LocalHandLook = compositionLocalOf { HandLook() }
 
 /** Everything the stage needs, worked out once per song. */
 class StageScene(
@@ -62,7 +67,7 @@ class StageScene(
     val isFlat: (Note) -> Boolean = { false },
 ) {
     val own: Set<PlayedNote> = own.mapNotNull { notes.getOrNull(it) }.toSet()
-    private val motions = Hand.entries.map { HandMotion(notes, it, size) }
+    private val duet = Duet(notes, size)
     val camera = Camera(notes.map { it.note }, duration)
     private val longest = notes.maxOfOrNull { it.note.duration } ?: 0.0
 
@@ -71,7 +76,7 @@ class StageScene(
     /** Several layers ask for the same moment, so it is only worked out once. */
     fun hands(time: Double): List<HandPose> {
         last?.let { if (it.first == time) return it.second }
-        return motions.mapNotNull { it.at(time) }.also { last = time to it }
+        return duet.at(time).also { last = time to it }
     }
 
     /** Notes that sound or start between two times. */
@@ -182,13 +187,14 @@ fun Stage(
 
         if (hands != null) {
             val poses by rememberUpdatedState(hands)
+            val look = LocalHandLook.current
             AndroidView(
                 ::HandsView, Modifier.fillMaxWidth().height(keyHeight + handRoom).offset(y = top),
                 // Runs again whenever the time it reads moves on.
                 update = { layer ->
                     val v = view(time())
                     val front = frontAt(v)
-                    layer.show(HandsFrame(v.first.toFloat(), (widthPx / v.second).toFloat(), front / KEY_LENGTH.toFloat(), front, poses().map(::shape)))
+                    layer.show(HandsFrame(look, v.first.toFloat(), (widthPx / v.second).toFloat(), front / KEY_LENGTH.toFloat(), front, poses().map(::shape)))
                 },
             )
             Canvas(Modifier.fillMaxWidth().height(keyHeight + handRoom).offset(y = top)) {

@@ -15,6 +15,7 @@ import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
@@ -27,8 +28,11 @@ import androidx.test.core.app.ApplicationProvider
 import com.manello.core.Analyzer
 import com.manello.core.Demos
 import com.manello.core.Engraver
+import com.manello.core.Finish
 import com.manello.core.Hand
+import com.manello.core.HandLook
 import com.manello.core.HandSize
+import com.manello.core.HandStyle
 import com.manello.core.KeyPress
 import com.manello.core.Level
 import com.manello.core.LiveHands
@@ -44,6 +48,7 @@ import com.manello.piano.ui.HomeScreen
 import com.manello.piano.ui.LoadedSong
 import com.manello.piano.ui.LocalPictures
 import com.manello.piano.ui.LookChoices
+import com.manello.piano.ui.LookTab
 import com.manello.piano.ui.LookPanel
 import com.manello.piano.ui.ManelloTheme
 import com.manello.piano.ui.Result
@@ -282,20 +287,45 @@ class ScreensTest {
         val look = FakeLook()
         var closed = false
         compose.setContent { App { LookPanel(look) { closed = true } } }
+        compose.onNodeWithText("Picture").performClick()
         save("look")
         compose.onNodeWithText("Background picture").performTouchInput { click() }
         assertTrue("closed by a touch inside", !closed)
         compose.onNodeWithTag("pictures").performScrollToNode(hasText("Candlelight"))
         compose.onNodeWithText("Candlelight").performClick()
         assertEquals("candles", look.picture)
+        compose.onNodeWithText("Music").performClick()
         compose.onNodeWithText("Calm mix").performClick()
         assertEquals(BackgroundMusic.MIX, look.music)
+    }
+
+    @Test fun `choosing hands`() {
+        val look = FakeLook()
+        compose.setContent { App { LookPanel(look) {} } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("falling").fetchSemanticsNodes().isNotEmpty() }
+        save("hands")
+        compose.onNodeWithContentDescription("Caramel").performClick()
+        compose.onNodeWithContentDescription("Red").performClick()
+        assertEquals(HandLook(HandStyle.SLIM, 4, 1), look.hands)
+        compose.onNodeWithTag("hand styles").performScrollToNode(hasText("Anime"))
+        compose.onNodeWithText("Anime").performClick()
+        assertEquals(HandLook(HandStyle.ANIME, 4, 0, Finish.DRAWN), look.hands)
+        compose.onNodeWithTag("finishes").performScrollToNode(hasText("Galaxy"))
+        compose.onNodeWithText("Galaxy").performClick()
+        assertEquals(Finish.GALAXY, look.hands.finish)
+        save("hands-anime")
+    }
+
+    @Test @Config(qualifiers = SMALL) fun `choosing hands on a small phone on its side`() {
+        compose.setContent { App { LookPanel(FakeLook()) {} } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("falling").fetchSemanticsNodes().isNotEmpty() }
+        save("hands-small")
     }
 
     @Test fun `cutting a song`() {
         val look = FakeLook()
         look.music = BackgroundMusic.OWN
-        compose.setContent { App { LookPanel(look) {} } }
+        compose.setContent { App { LookPanel(look, LookTab.MUSIC) {} } }
         compose.onNodeWithTag("trim").performScrollTo()
         save("trim")
         compose.onNodeWithText("Find the best part").performScrollTo().performClick()
@@ -311,6 +341,8 @@ class ScreensTest {
     }
 
     private class FakeLook : LookChoices {
+        override var hands by mutableStateOf(HandLook())
+        override fun changeHands(value: HandLook) { hands = value }
         override var picture by mutableStateOf(Pictures.AUTO)
         override var pictureStrength by mutableStateOf(0.5f)
         override fun choosePicture(id: String) { picture = id }

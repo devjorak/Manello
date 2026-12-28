@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -23,8 +24,9 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
@@ -33,6 +35,10 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -43,11 +49,15 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.manello.core.HandLook
 import com.manello.piano.BackgroundMusic
 import com.manello.piano.Pictures
 
-/** What the user can change about the background. */
+/** What the user can change about how the app looks and sounds. */
 interface LookChoices {
+    val hands: HandLook get() = HandLook()
+    fun changeHands(value: HandLook) = Unit
+
     val picture: String
     val pictureStrength: Float
     fun choosePicture(id: String)
@@ -74,54 +84,87 @@ interface LookChoices {
     fun changePianoVolume(value: Float) = Unit
 }
 
+/** The parts of [LookPanel]. */
+enum class LookTab(val label: String) { HANDS("Hands"), PICTURE("Picture"), MUSIC("Music") }
+
 @Composable
-fun LookPanel(choices: LookChoices, onClose: () -> Unit) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+fun LookPanel(choices: LookChoices, start: LookTab = LookTab.HANDS, onClose: () -> Unit) {
+    var tab by rememberSaveable { mutableStateOf(start) }
+    BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        val short = maxHeight < 480.dp
         // Beside the panel and not around it, or a screen reader takes the whole panel for one button.
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClickLabel = "Close", onClick = onClose))
         Surface(
-            Modifier.widthIn(max = 640.dp).fillMaxWidth().fillMaxHeight(0.88f),
+            Modifier.widthIn(max = if (short) 960.dp else 640.dp).fillMaxWidth().fillMaxHeight(if (short) 0.96f else 0.88f),
             color = Palette.Panel, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         ) {
             Column {
-                PanelTitle("Background picture", onClose)
-                LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-                    item { PictureRow(choices) }
-                    item {
-                        LabelledSlider("Dim", "Clear", choices.pictureStrength, choices::changePictureStrength, "How clearly the picture shows")
-                        HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 16.dp), color = Palette.Line)
-                        Text("Background music", Modifier.padding(horizontal = 20.dp), style = MaterialTheme.typography.titleLarge, color = Palette.Ivory)
-                        Text(
-                            "Plays on the home screen and while you play freely.",
-                            Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = Palette.Muted,
-                        )
-                        if (choices.music != BackgroundMusic.OFF) {
-                            Volume("Music", choices.musicVolume, choices::changeMusicVolume, "Volume of the background music")
-                            Volume("Piano", choices.pianoVolume, choices::changePianoVolume, "Volume of the piano")
-                            SwitchLine("Keep it on while a piece is open", null, choices.musicInPieces, choices::playMusicInPieces)
-                        }
+                Row(Modifier.padding(start = 16.dp, end = 8.dp, top = if (short) 4.dp else 12.dp, bottom = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+                    Row(Modifier.weight(1f).testTag("tabs"), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for (t in LookTab.entries) FilterChip(tab == t, { tab = t }, { Text(t.label) })
                     }
-                    val trimmer = choices.trimmer
-                    if (trimmer != null && choices.music != BackgroundMusic.OFF && choices.music != BackgroundMusic.MIX) item(key = "trim") { TrimCard(trimmer, choices::trimming) }
-                    item { MusicLine("Off", null, choices.music == BackgroundMusic.OFF) { choices.chooseMusic(BackgroundMusic.OFF) } }
-                    item { MusicLine("Calm mix", "A different calm piece every time", choices.music == BackgroundMusic.MIX) { choices.chooseMusic(BackgroundMusic.MIX) } }
-                    choices.musicName?.let { name ->
-                        item { MusicLine(name, "Your file", choices.music == BackgroundMusic.OWN) { choices.chooseMusic(BackgroundMusic.OWN) } }
+                    IconButton(onClose) { Icon(Icons.Close, "Close", tint = Palette.Ivory) }
+                }
+                when (tab) {
+                    LookTab.HANDS -> HandsTab(choices, short)
+                    LookTab.PICTURE -> LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+                        item { Title("Background picture", "Behind the music, on every screen.") }
+                        item { PictureRow(choices) }
+                        item { LabelledSlider("Dim", "Clear", choices.pictureStrength, choices::changePictureStrength, "How clearly the picture shows") }
                     }
-                    item {
-                        Row(
-                            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = choices::pickMusic).heightIn(min = 56.dp).padding(horizontal = 20.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Icon(Icons.Open, null, Modifier.padding(start = 12.dp, end = 24.dp).size(24.dp), tint = Palette.Gold)
-                            Text("Pick a song from this device", color = Palette.Gold, style = MaterialTheme.typography.bodyLarge)
-                        }
-                    }
-                    items(choices.pieces, key = { it.id }) { p -> MusicLine(p.title, p.subtitle, choices.music == p.id) { choices.chooseMusic(p.id) } }
+                    LookTab.MUSIC -> MusicTab(choices)
                 }
             }
         }
     }
+}
+
+@Composable
+private fun Title(text: String, detail: String) = Column(Modifier.padding(horizontal = 20.dp, vertical = 6.dp)) {
+    Text(text, style = MaterialTheme.typography.titleLarge, color = Palette.Ivory)
+    Text(detail, Modifier.padding(top = 4.dp), style = MaterialTheme.typography.bodyMedium, color = Palette.Muted)
+}
+
+/** The hands stay in sight while their colours change. */
+@Composable
+private fun HandsTab(choices: LookChoices, short: Boolean) {
+    val preview = Modifier.padding(horizontal = 20.dp, vertical = 6.dp).clip(RoundedCornerShape(18.dp))
+    if (short) Row {
+        HandPreview(choices.hands, preview.weight(1f).fillMaxHeight())
+        LazyColumn(Modifier.weight(1.2f), contentPadding = PaddingValues(bottom = 16.dp)) { item { HandChoices(choices.hands, choices::changeHands) } }
+    } else {
+        HandPreview(choices.hands, preview.fillMaxWidth().height(230.dp))
+        LazyColumn(contentPadding = PaddingValues(bottom = 24.dp)) { item { HandChoices(choices.hands, choices::changeHands) } }
+    }
+}
+
+@Composable
+private fun MusicTab(choices: LookChoices) = LazyColumn(Modifier.testTag("music"), contentPadding = PaddingValues(bottom = 16.dp)) {
+    item {
+        Title("Background music", "Plays on the home screen and while you play freely.")
+        if (choices.music != BackgroundMusic.OFF) {
+            Volume("Music", choices.musicVolume, choices::changeMusicVolume, "Volume of the background music")
+            Volume("Piano", choices.pianoVolume, choices::changePianoVolume, "Volume of the piano")
+            SwitchLine("Keep it on while a piece is open", null, choices.musicInPieces, choices::playMusicInPieces)
+        }
+    }
+    val trimmer = choices.trimmer
+    if (trimmer != null && choices.music != BackgroundMusic.OFF && choices.music != BackgroundMusic.MIX) item(key = "trim") { TrimCard(trimmer, choices::trimming) }
+    item { MusicLine("Off", null, choices.music == BackgroundMusic.OFF) { choices.chooseMusic(BackgroundMusic.OFF) } }
+    item { MusicLine("Calm mix", "A different calm piece every time", choices.music == BackgroundMusic.MIX) { choices.chooseMusic(BackgroundMusic.MIX) } }
+    choices.musicName?.let { name ->
+        item { MusicLine(name, "Your file", choices.music == BackgroundMusic.OWN) { choices.chooseMusic(BackgroundMusic.OWN) } }
+    }
+    item {
+        Row(
+            Modifier.fillMaxWidth().clickable(role = Role.Button, onClick = choices::pickMusic).heightIn(min = 56.dp).padding(horizontal = 20.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(Icons.Open, null, Modifier.padding(start = 12.dp, end = 24.dp).size(24.dp), tint = Palette.Gold)
+            Text("Pick a song from this device", color = Palette.Gold, style = MaterialTheme.typography.bodyLarge)
+        }
+    }
+    items(choices.pieces, key = { it.id }) { p -> MusicLine(p.title, p.subtitle, choices.music == p.id) { choices.chooseMusic(p.id) } }
 }
 
 @Composable
