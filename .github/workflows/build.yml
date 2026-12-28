@@ -30,7 +30,7 @@ jobs:
           arch: x86_64
           target: google_apis
           script: >-
-            ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.manello.piano.PlaySongTest#handsPlayAFamousPiece,com.manello.piano.PlaySongTest#theSongFollowsThePlayer,com.manello.piano.PlaySongTest#aConnectedPianoMovesTheHands;
+            ./gradlew :app:connectedDebugAndroidTest;
             result=$?;
             mkdir -p shots;
             for f in $(adb shell ls /sdcard/ | tr -d '\r' | grep png); do adb pull /sdcard/$f shots/; done;
