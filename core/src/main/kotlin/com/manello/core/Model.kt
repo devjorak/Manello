@@ -126,6 +126,9 @@ enum class Sort {
 /** Something that a score prints beside its notes. [staff] is 0 for the upper one, places are in quarter notes. [track] is where it comes from. */
 data class Mark(val sort: Sort, val staff: Int, val beat: Double, val end: Double = beat, val voice: Int = 0, val text: String = "", val track: Int = 0)
 
+/** Quarter notes after which a printed pedal without an end stops blurring the music. */
+private const val LONGEST_PEDAL = 8.0
+
 class Song(
     val title: String,
     /** Sorted by start time, then pitch. */
@@ -135,12 +138,14 @@ class Song(
     val tempo: TempoMap,
     /** The lengths of the notes say how keys were held, not how a score would write them. */
     val isLoose: Boolean = false,
-    /** Seconds in which the right pedal is down. Strings ring on until it comes up. */
-    val pedals: List<ClosedFloatingPointRange<Double>> = emptyList(),
+    pedals: List<ClosedFloatingPointRange<Double>> = emptyList(),
     /** Slurs, dots, loudness and everything else that is printed around the notes. */
     val marks: List<Mark> = emptyList(),
 ) {
     val measures = measures.withUpbeats()
+
+    /** Seconds in which the right pedal is down, as it was played, or else as it is printed. Strings ring on until it comes up. */
+    val pedals = pedals.ifEmpty { marks.filter { it.sort == Sort.PEDAL && it.end > it.beat }.map { tempo.toSeconds(it.beat)..tempo.toSeconds(minOf(it.end, it.beat + LONGEST_PEDAL)) }.sortedBy { it.start } }
 
     val duration: Double = notes.maxOfOrNull { it.end } ?: 0.0
 
@@ -157,6 +162,8 @@ class Song(
         generateSequence(m.origin) { it + step }.takeWhile { it < m.beat + m.beats - 1e-6 }.filter { it > m.beat - 1e-6 }
             .map { tempo.toSeconds(it) to (it == m.beat && m.beats >= m.fullBeats - 1e-6) }
     }
+
+    fun withPedals(pedals: List<ClosedFloatingPointRange<Double>>) = Song(title, notes, tracks, measures, tempo, isLoose, pedals, marks)
 
     fun withNotes(changed: List<Note>) = Song(title, changed, tracks, measures, tempo, isLoose, pedals, marks)
 

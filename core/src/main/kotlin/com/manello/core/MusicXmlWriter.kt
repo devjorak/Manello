@@ -39,6 +39,9 @@ object MusicXmlWriter {
                 val bpm = Math.round(60 / beat)
                 out.append("<direction placement=\"above\"><direction-type><metronome><beat-unit>quarter</beat-unit><per-minute>$bpm</per-minute></metronome></direction-type><sound tempo=\"$bpm\"/></direction>\n")
             }
+            val feet = song.marks.filter { it.sort == Sort.PEDAL }.flatMap { listOf(steps(it.end) to "stop", steps(it.beat) to "start") }
+            // Where the pedal changes, it comes up before it goes down.
+            for ((at, type) in feet.filter { (at, type) -> if (type == "stop") at in from + 1..to else at in from until to }.sortedWith(compareBy({ it.first }, { it.second == "start" }))) pedal(out, type, at - from)
             var first = true
             for (staff in 0..1) for ((v, line) in lines[staff].withIndex()) {
                 val here = line.filter { it.to > from && it.from < to }
@@ -61,6 +64,9 @@ object MusicXmlWriter {
         out.append("</part>\n</score-partwise>\n")
         return out.toString().toByteArray(Charsets.UTF_8)
     }
+
+    private fun pedal(out: StringBuilder, type: String, offset: Int) =
+        out.append("<direction placement=\"below\"><direction-type><pedal type=\"$type\" line=\"no\" sign=\"yes\"/></direction-type><offset>$offset</offset><staff>2</staff></direction>\n")
 
     private fun steps(beat: Double) = Math.round(beat * STEPS).toInt()
 

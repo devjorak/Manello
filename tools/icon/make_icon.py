@@ -20,30 +20,28 @@ bars = bars.resize((round(bars.width * scale), round(bars.height * scale)), Imag
 letter = Image.new("RGBA", (N, N))
 letter.paste(bars, ((N - bars.width) // 2, (N - bars.height) // 2))
 
-# Night blue, lighter behind the letter, with the light of both hands under it.
+# The black lacquer of a grand piano: a soft light from above, and a warm one that comes back from the keys.
 y, x = np.mgrid[0:N, 0:N] / N - 0.5
 
 
-def spot(cx, cy, r):
-    return np.exp(-((x - cx) ** 2 + (y - cy) ** 2) / (2 * r * r))[..., None]
+def spot(cx, cy, wide, high):
+    return np.exp(-((x - cx) ** 2 / (2 * wide * wide) + (y - cy) ** 2 / (2 * high * high)))[..., None]
 
 
-ground = np.array([13, 14, 30.0]) + spot(0, -0.12, 0.26) * np.array([44, 36, 104.0])
-ground += spot(-0.17, 0.24, 0.12) * np.array([120, 44, 8.0]) + spot(0.17, 0.24, 0.12) * np.array([0, 84, 74.0])
-back = Image.fromarray(ground.clip(0, 255).astype("uint8")).convert("RGBA")
+ground = np.array([9, 9, 11.0]) + spot(0, -0.24, 0.30, 0.17) * np.array([50, 50, 55.0]) + spot(0, 0.02, 0.2, 0.2) * np.array([26, 19, 10.0])
 
-# The notes glow, and throw a soft shadow.
-alpha = letter.getchannel("A")
-glow = Image.new("RGBA", (N, N))
-glow.paste(letter, (0, 0), letter)
-flat = np.asarray(glow).astype(float)
-halo = np.zeros((N, N, 3))
-for radius, strength in ((14, 0.35), (60, 0.35)):
-    lit = Image.fromarray((flat[..., :3] * flat[..., 3:] / 255).astype("uint8")).filter(ImageFilter.GaussianBlur(radius))
-    halo += np.asarray(lit) * strength
-base = np.asarray(back.convert("RGB")).astype(float)
-base = 255 - (255 - base) * (255 - halo.clip(0, 255)) / 255
-back = Image.fromarray(base.clip(0, 255).astype("uint8"))
+# The letter is mirrored in it, just under the feet of the M.
+feet = np.nonzero(np.asarray(letter.getchannel("A")).max(1) > 40)[0].max()
+mirror = letter.transpose(Image.FLIP_TOP_BOTTOM).transform((N, N), Image.AFFINE, (1, 0, 0, 0, 1, (N - 1 - feet) - feet - 8)).filter(ImageFilter.GaussianBlur(5))
+seen = np.asarray(mirror).astype(float)
+fade = np.clip(1 - (np.arange(N) - feet) / 190, 0, 1)[:, None, None] * (np.arange(N) > feet)[:, None, None]
+ground += seen[..., :3] * (seen[..., 3:] / 255) * fade * 0.32
+
+# A soft light around the keys lifts them off the black.
+flat = np.asarray(letter).astype(float)
+halo = Image.fromarray((flat[..., :3] * flat[..., 3:] / 255).astype("uint8")).filter(ImageFilter.GaussianBlur(46))
+ground += np.asarray(halo).astype(float) * 0.16
+back = Image.fromarray(ground.clip(0, 255).astype("uint8"))
 
 os.makedirs(RES, exist_ok=True)
 back.resize((432, 432), Image.LANCZOS).save(os.path.join(RES, "ic_back.webp"), quality=92, method=6)

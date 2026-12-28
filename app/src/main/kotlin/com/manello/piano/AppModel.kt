@@ -25,6 +25,7 @@ import com.manello.core.HandSize
 import com.manello.core.Level
 import com.manello.core.Notation
 import com.manello.core.NoteLabels
+import com.manello.core.Pedal
 import com.manello.core.PlayedNote
 import com.manello.core.Reading
 import com.manello.core.Simplifier
@@ -34,7 +35,10 @@ import com.manello.core.SongReader
 import com.manello.piano.ui.FreePlay
 import com.manello.piano.ui.Held
 import com.manello.piano.ui.LoadedSong
+import com.manello.piano.ui.Connection
 import com.manello.piano.ui.LookChoices
+import com.manello.piano.ui.NearPiano
+import com.manello.piano.ui.PianoLink
 import com.manello.piano.ui.StageLook
 import com.manello.piano.ui.Result
 import com.manello.piano.ui.SongRow
@@ -90,24 +94,93 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         private set
     var pianoVolume by mutableStateOf(library.pianoVolume)
         private set
-    private val midi = MidiInput(app, object : MidiInput.Listener {
+    private val midi: MidiPianos = MidiPianos(app, object : MidiPianos.Listener {
         override fun onKey(pitch: Int, velocity: Int) {
             // Sound first, straight from the cable.
-            if (velocity > 0) audio.player?.press(pitch, velocity) else audio.player?.lift(pitch)
+            if (velocity > 0) audio.player?.press(pitch, velocity, isSilent = !connection.link.isHeard) else audio.player?.lift(pitch)
             val now = System.nanoTime()
-            main.post { if (velocity > 0) played(pitch, velocity, now) else live.lift(pitch, now) }
+            main.post {
+                if (velocity > 0) {
+                    played(pitch, velocity, now)
+                    lastKey = pitch
+                } else live.lift(pitch, now)
+            }
         }
 
-        override fun onPedal(down: Boolean) {
-            audio.player?.pedal(down)
+        override fun onPedal(pedal: Pedal, depth: Float) {
+            val real = if (pedal == Pedal.SUSTAIN && connection.link.isPedalTurned) 1 - depth else depth
+            audio.player?.pedal(pedal, real)
+            main.post { showPedal(pedal, real) }
         }
 
         override fun onPiano(name: String?) {
             if (name != null && piano == null) follow(true)
             if (name == null && piano != null) follow(false)
             piano = name
+            if (name == null) {
+                for (p in Pedal.entries) {
+                    audio.player?.pedal(p, 0f)
+                    showPedal(p, 0f)
+                }
+                lastKey = null
+            }
+            playOnPiano()
         }
+
+        override fun onGone(info: android.media.midi.MidiDeviceInfo) = bluetooth.onGone(info)
     })
+    private val bluetooth: BluetoothPianos = BluetoothPianos(app, library) { midi.connect(it) }
+    private var lastKey by mutableStateOf<Int?>(null)
+    private var pedals by mutableStateOf(emptyMap<Pedal, Float>())
+
+    private fun showPedal(pedal: Pedal, depth: Float) {
+        pedals = pedals + (pedal to depth)
+        if (pedal == Pedal.SUSTAIN) recorder.pedal(depth >= 0.5f, live.clock())
+    }
+
+    /** Lets the connected piano play the songs, if the user wants that and it can. */
+    private fun playOnPiano() {
+        val wanted = connection.link.plays && midi.canPlay
+        if (wanted == isPianoPlaying) return
+        val player = audio.player ?: return
+        isPianoPlaying = wanted
+        player.playOn(if (wanted) midi::send else null)
+    }
+
+    private var isPianoPlaying = false
+
+    /** What the system has to ask before a search for pianos can begin. */
+    var isAskingForBluetooth by mutableStateOf(false)
+    val bluetoothPermissions get() = bluetooth.permissions
+    val isBluetoothOn get() = bluetooth.isOn
+    val isBluetoothAllowed get() = bluetooth.isAllowed
+    fun searchPianos() = bluetooth.search()
+
+    val connection = object : Connection {
+        override val piano get() = this@AppModel.piano
+        override val canPlay get() = midi.canPlay
+        override var link by mutableStateOf(library.pianoLink)
+            private set
+
+        override fun changeLink(value: PianoLink) {
+            link = value
+            library.pianoLink = value
+            playOnPiano()
+        }
+
+        override val pedals get() = this@AppModel.pedals
+        override val lastKey get() = this@AppModel.lastKey
+        override val hasBluetooth get() = bluetooth.isThere
+        override val isSearching get() = bluetooth.isSearching
+        override val near get() = bluetooth.found
+
+        override fun search() {
+            if (bluetooth.isAllowed && bluetooth.isOn) bluetooth.search() else isAskingForBluetooth = true
+        }
+
+        override fun connect(piano: NearPiano) = bluetooth.connect(piano.address)
+        override fun disconnect(piano: NearPiano) = bluetooth.disconnect(piano.address)
+    }
 
     /** False until the piano sounds are loaded. */
     val isReady get() = audio.player != null
@@ -139,6 +212,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         p.speed = speed
         p.muted = muted
         p.loop = loop
+        playOnPiano()
         val open = screen as? Screen.Playing ?: return
         p.volume = pianoVolume
         p.isCounting = isCounting
@@ -477,11 +551,16 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         }
     }
 
+    // ---- The watermark ----
+
+    val shop = PlayShop(app, library, viewModelScope, ::say)
+
     // ---- Videos ----
 
     val studio = Studio(app, viewModelScope, audio) { sending = it to "video/mp4" }
 
-    fun makeVideo(plan: com.manello.piano.ui.VideoPlan) {
+    fun makeVideo(wished: com.manello.piano.ui.VideoPlan) {
+        val plan = wished.copy(hasName = wished.hasName || !shop.isClean)
         val song = (screen as? Screen.Playing)?.song ?: return
         stopPlaying()
         val behind = pictures.behind(picture, song.about + " " + song.title)
@@ -833,6 +912,8 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         isVisible = true
         audio.start()
         midi.start()
+        bluetooth.onVisible()
+        shop.refresh()
         music.refresh()
     }
 
@@ -840,12 +921,15 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         isVisible = false
         music.refresh()
         stopPlaying()
+        bluetooth.onHidden()
         midi.stop()
         audio.stop()
     }
 
     override fun onCleared() {
+        shop.close()
         music.close()
+        bluetooth.onHidden()
         midi.stop()
         audio.stop()
         live.close()

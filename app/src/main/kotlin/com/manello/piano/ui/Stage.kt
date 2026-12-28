@@ -143,6 +143,7 @@ fun Stage(
 ) {
     val text = rememberTextMeasurer(cacheSize = 64)
     val look = LocalStageLook.current
+    val hasWatermark = LocalWatermark.current
     val touched = remember { mutableStateMapOf<Int, Int>() }
     BoxWithConstraints(modifier.clipToBounds()) {
         val density = LocalDensity.current
@@ -182,6 +183,7 @@ fun Stage(
             drawStars(t, 0.8f)
             drawLanes(v)
             drawKeyName(scene.keyAt(t), text)
+            if (hasWatermark) drawWatermark(text, Offset(size.width - 12.dp.toPx(), size.height - 40.dp.toPx()))
             drawFalling(scene, t, ahead, v, text, labels, look.colours)
             drawRising(trails(), t, ahead, v, look.colours)
             drawStrikes(scene, trails(), t, v, look)

@@ -3,6 +3,7 @@ package com.manello.piano
 import android.content.res.AssetManager
 import com.manello.core.Demos
 import com.manello.core.MidiReader
+import com.manello.core.Pedalling
 import com.manello.core.Plan
 import com.manello.core.Song
 import com.manello.core.Tunes
@@ -35,7 +36,8 @@ class Songs(private val assets: AssetManager, private val pictures: Pictures? = 
 
     fun open(id: String): Song {
         Demos.all.firstOrNull { it.id == id }?.let { return it.song() }
-        return MidiReader.read(assets.open("songs/$id.mid").use { it.readBytes() }, title(id)!!)
+        val song = MidiReader.read(assets.open("songs/$id.mid").use { it.readBytes() }, title(id)!!)
+        return if (id in PEDALLED) song.withPedals(Pedalling.byEar(song)) else song
     }
 
     /** The checked fingering for a medium hand, so that long pieces open at once. */
@@ -51,6 +53,11 @@ class Songs(private val assets: AssetManager, private val pictures: Pictures? = 
     }
 
     private companion object {
+        /** Scores without pedal marks, of music that nobody plays without the pedal. */
+        val PEDALLED = setOf(
+            "arabesque-1", "brahms-intermezzo", "brahms-waltz", "clair-de-lune", "gnossienne-1", "gnossienne-3", "gymnopedie-1", "gymnopedie-3", "impromptu-2",
+            "impromptu-3", "impromptu-4", "mendelssohn-19-1", "moonlight-1", "nocturne-9-2", "pathetique-2", "rach-c-sharp-minor", "scriabin-etude", "strange-lands", "traumerei",
+        )
         val CALM_TOO = listOf("gymnopedie-1", "clair-de-lune", "moonlight-1", "nocturne-9-2", "prelude-c-major")
         val START = listOf("ode", "carousel", "threehands")
     }

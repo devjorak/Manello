@@ -71,7 +71,7 @@ internal fun StagePreview(hands: HandLook, stage: StageLook, modifier: Modifier)
         while (true) withInfiniteAnimationFrameNanos { time = (it - start) / 1e9 % 15.0 }
     }
     Box(modifier.background(Palette.Night)) {
-        if (shown != null) CompositionLocalProvider(LocalHandLook provides hands, LocalStageLook provides stage) {
+        if (shown != null) CompositionLocalProvider(LocalHandLook provides hands, LocalStageLook provides stage, LocalWatermark provides false) {
             Stage(shown, { time }, {}, {}, {}, Modifier.fillMaxSize(), window = { Keyboard.x(45) - 12 to 17 * Keyboard.WHITE_WIDTH }, hasBigKeys = true)
         }
     }

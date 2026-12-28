@@ -57,6 +57,14 @@ import com.manello.piano.ui.SongRow
 import com.manello.piano.ui.SongScreen
 import com.manello.piano.ui.Effect
 import com.manello.piano.ui.NoteColours
+import com.manello.piano.ui.Connection
+import com.manello.piano.ui.ConnectPanel
+import com.manello.piano.ui.PianoLink
+import com.manello.piano.ui.NearPiano
+import com.manello.piano.ui.LocalWatermark
+import com.manello.piano.ui.Shop
+import com.manello.piano.ui.ShopDialog
+import com.manello.core.Pedal
 import com.manello.piano.ui.StageLook
 import com.manello.piano.ui.StageScene
 import com.manello.piano.ui.Trail
@@ -369,6 +377,67 @@ class ScreensTest {
         }
     }
 
+    private class FakeConnection(name: String?) : Connection {
+        override var piano by mutableStateOf(name)
+        override val canPlay get() = piano != null
+        override var link by mutableStateOf(PianoLink())
+        override fun changeLink(value: PianoLink) { link = value }
+        override val pedals get() = mapOf(Pedal.SUSTAIN to 1f, Pedal.SOFT to 0.4f)
+        override val lastKey get() = 61.takeIf { piano != null }
+        override val hasBluetooth get() = true
+        override var isSearching by mutableStateOf(false)
+        override var near by mutableStateOf(emptyList<NearPiano>())
+        override fun search() {
+            isSearching = true
+            near = listOf(NearPiano("1", "FP-30X MIDI", NearPiano.State.NEAR), NearPiano("2", "P-225", NearPiano.State.FAILED))
+        }
+        override fun connect(piano: NearPiano) { this.piano = piano.name; near = near.map { NearPiano(it.address, it.name, if (it.address == piano.address) NearPiano.State.CONNECTED else it.state) } }
+        override fun disconnect(piano: NearPiano) { this.piano = null }
+    }
+
+    @Test fun `connecting a piano`() {
+        val connection = FakeConnection(null)
+        compose.setContent { App { ConnectPanel(connection) {} } }
+        compose.onNodeWithText("Find my piano").performClick()
+        compose.mainClock.autoAdvance = false
+        save("connect-search")
+        connection.isSearching = false
+        compose.mainClock.autoAdvance = true
+        compose.onNodeWithText("FP-30X MIDI").performClick()
+        assertEquals("FP-30X MIDI", connection.piano)
+        save("connect")
+        compose.onNodeWithTag("connect").performScrollToNode(hasText("Let my piano play the pieces"))
+        compose.onNodeWithText("Let my piano play the pieces").performClick()
+        assertTrue(connection.link.plays)
+    }
+
+    @Test fun `the watermark is on the screen until it is bought`() {
+        val song = load("elise")
+        var asked = false
+        compose.setContent { App { CompositionLocalProvider(LocalWatermark provides true) { SongScreen(song, FakeTransport(3.0), musicFont, {}, {}, onShop = { asked = true }) } } }
+        save("watermark")
+        compose.onNodeWithText("Options").performClick()
+        compose.onNodeWithText("Remove the watermark").performClick()
+        assertTrue(asked)
+        compose.onNodeWithText("Options").performClick()
+        compose.onNodeWithTag("options").performScrollToNode(hasText("Show"))
+        compose.onNodeWithText("Sheet music").performClick()
+        compose.onNodeWithTag("watermark").assertExists()
+    }
+
+    @Test fun `buying`() {
+        var isPaid = false
+        val shop = object : Shop {
+            override val isClean = false
+            override val price = "₱149.00"
+            override val isTrial = false
+            override fun restore() = Unit
+        }
+        compose.setContent { App { ShopDialog(shop, { isPaid = true }) {} } }
+        compose.onNodeWithText("Remove it for ₱149.00").performClick()
+        assertTrue(isPaid)
+    }
+
     private class FakeStudio : VideoStudio {
         override var state by mutableStateOf<VideoState?>(null)
         var plan: VideoPlan? = null
@@ -384,7 +453,7 @@ class ScreensTest {
     private fun film(name: String): FakeStudio {
         val studio = FakeStudio()
         val song = load("carousel")
-        compose.setContent { App { SongScreen(song, FakeTransport(20.0), musicFont, {}, {}, picture = "candles", studio = studio) } }
+        compose.setContent { App { SongScreen(song, FakeTransport(20.0), musicFont, {}, {}, picture = "candles", studio = studio, onShop = {}) } }
         if (name.endsWith("small")) compose.onNodeWithContentDescription("Options").performClick() else compose.onNodeWithText("Options").performClick()
         save("options-$name")
         compose.onNodeWithText("Make a video").performClick()

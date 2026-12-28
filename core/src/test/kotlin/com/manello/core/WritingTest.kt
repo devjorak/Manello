@@ -77,6 +77,15 @@ class WritingTest {
         }
     }
 
+    @Test fun `the pedal is written down, opens again, and rings`() {
+        val keys = (0 until 8).map { KeyPress(60 + it, 10 + it * 0.5, 10.3 + it * 0.5, 80, Hand.RIGHT, 1) }
+        val w = Transcriber.write("x", keys, steady = 0.5, pedals = listOf(10.08..12.0, 12.1..13.9))
+        assertEquals(listOf(0.0 to 4.0, 4.0 to 7.5), w.song.marks.filter { it.sort == Sort.PEDAL }.map { it.beat to it.end })
+        val back = SongReader.read(MusicXmlWriter.write(w.song, w.notes, w.beat), "x.musicxml")
+        assertEquals(listOf(0.0 to 4.0, 4.0 to 7.5), back.marks.filter { it.sort == Sort.PEDAL }.map { it.beat to it.end })
+        assertEquals(0.0..2.0, back.pedals[0])
+    }
+
     @Test fun `nothing played is an empty bar`() {
         val w = Transcriber.write("x", emptyList())
         assertEquals(1, w.song.measures.size)

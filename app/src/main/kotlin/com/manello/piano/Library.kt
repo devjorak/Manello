@@ -13,6 +13,7 @@ import com.manello.core.NoteLabels
 import com.manello.core.Plan
 import com.manello.core.Reading
 import com.manello.core.SongFormatException
+import com.manello.piano.ui.PianoLink
 import com.manello.piano.ui.StageLook
 import org.json.JSONArray
 import org.json.JSONObject
@@ -57,6 +58,21 @@ class Library(private val context: Context) {
             Accidentals.entries.firstOrNull { it.name == settings.getString("accidentals", null) } ?: Accidentals.WRITTEN,
         )
         set(value) = settings.edit().putBoolean("fingerNumbers", value.fingers).putString("names", value.names.name).putString("accidentals", value.accidentals.name).apply()
+
+    /** Whether the watermark was paid away, as Google Play last said. */
+    var isClean: Boolean
+        get() = settings.getBoolean("isClean", false)
+        set(value) = settings.edit().putBoolean("isClean", value).apply()
+
+    /** Bluetooth addresses of pianos that were connected before. */
+    var bluetoothPianos: Set<String>
+        get() = settings.getStringSet("bluetoothPianos", null).orEmpty().toSet()
+        set(value) = settings.edit().putStringSet("bluetoothPianos", value).apply()
+
+    /** How a connected piano works together with the app. */
+    var pianoLink: PianoLink
+        get() = PianoLink(settings.getBoolean("pianoSounds", true), settings.getBoolean("pianoPlays", false), settings.getBoolean("pedalTurned", false))
+        set(value) = settings.edit().putBoolean("pianoSounds", value.isHeard).putBoolean("pianoPlays", value.plays).putBoolean("pedalTurned", value.isPedalTurned).apply()
     var pianoVolume: Float
         get() = settings.getFloat("pianoVolume", 1f)
         set(value) = settings.edit().putFloat("pianoVolume", value).apply()

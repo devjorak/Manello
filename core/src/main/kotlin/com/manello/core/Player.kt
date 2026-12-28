@@ -10,10 +10,16 @@ class Sample(val pitch: Int, val rate: Int, val data: ShortArray)
  * so what is drawn always matches what is heard. Everything else may be called from any thread.
  */
 class Player(samples: List<Sample>, val sampleRate: Int) {
-    private class Voice(val pitch: Int, val data: ShortArray, val step: Double, val gain: Float, val key: Int) {
+    private class Voice(val pitch: Int, val data: ShortArray, val step: Double, val gain: Float, val key: Int, val isSoft: Boolean) {
         var at = 0.0
         var level = 1f
         var releasing = false
+
+        /** The key is up, and how far the dampers are from the string decides how long it rings on. */
+        var isUp = false
+
+        /** What the last sample let through when the left pedal makes the sound darker. */
+        var dark = 0f
     }
 
     private class Event(val time: Double, val index: Int, val on: Boolean)
@@ -26,8 +32,18 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
     private val fade = Math.exp(-1.0 / (sampleRate * 0.12)).toFloat()
     private var loaded = Loaded(emptyList(), emptyList(), 0.0)
     private var next = 0
-    private var pedal = false
-    private val sustained = HashSet<Int>()
+
+    /** How much of the sound of keys that are up stays after each sample: less when the dampers touch, all with the pedal down. */
+    private var ringing = fade
+    private var isSoft = false
+    private var isCatching = false
+
+    /** Touched keys that are down, and those that the middle pedal holds. */
+    private val down = HashSet<Int>()
+    private val caught = HashSet<Int>()
+
+    private var instrument: ((pitch: Int, velocity: Int) -> Unit)? = null
+    private val sent = HashMap<Int, Int>()
 
     @Volatile var position = 0.0
         private set
@@ -90,20 +106,43 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
         jump(second.coerceIn(0.0, loaded.duration))
     }
 
-    /** For keys touched on screen. */
-    fun press(pitch: Int, velocity: Int = 90) = commands.add {
-        sustained -= TOUCH - pitch
-        start(pitch, velocity, TOUCH - pitch)
+    /** For keys touched on the screen or on a connected piano. [isSilent] when that piano makes the sound itself. */
+    fun press(pitch: Int, velocity: Int = 90, isSilent: Boolean = false) = commands.add {
+        down += pitch
+        if (!isSilent) start(pitch, velocity, TOUCH - pitch, isSoft)
     }
 
-    fun lift(pitch: Int) = commands.add { if (pedal) sustained += TOUCH - pitch else release(TOUCH - pitch) }
+    fun lift(pitch: Int) = commands.add {
+        down -= pitch
+        if (pitch !in caught) up(pitch)
+    }
 
-    /** The right pedal of a connected piano. It holds touched keys until it comes up. */
-    fun pedal(down: Boolean) = commands.add {
-        pedal = down
-        if (!down) {
-            for (key in sustained) release(key)
-            sustained.clear()
+    private fun up(pitch: Int) {
+        for (v in voices) if (v.key == TOUCH - pitch) v.isUp = true
+    }
+
+    /** From now on [other] gets the notes of the song instead of the samples, so that a connected piano plays them itself. Velocity 0 lets go. */
+    fun playOn(other: ((pitch: Int, velocity: Int) -> Unit)?) = commands.add {
+        silence()
+        instrument = other
+    }
+
+    /** A pedal of a connected piano moved. [depth] goes from 0 to 1. It changes touched keys, not the song. */
+    fun pedal(pedal: Pedal, depth: Float) = commands.add {
+        when (pedal) {
+            Pedal.SUSTAIN -> ringing = if (depth >= 0.7f) 1f else {
+                // Half down, the dampers only brush the strings.
+                val lifted = ((depth - 0.2f) / 0.5f).coerceIn(0f, 1f)
+                Math.exp(-1.0 / (sampleRate * 0.12 * Math.pow(30.0, lifted.toDouble()))).toFloat()
+            }
+            Pedal.SOSTENUTO -> if (depth >= 0.5f != isCatching) {
+                isCatching = !isCatching
+                if (isCatching) caught += down else {
+                    for (pitch in caught) if (pitch !in down) up(pitch)
+                    caught.clear()
+                }
+            }
+            Pedal.SOFT -> isSoft = depth >= 0.5f
         }
     }
 
@@ -122,20 +161,25 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
 
     private fun silence() {
         for (v in voices) v.releasing = true
+        for (pitch in sent.values) instrument?.invoke(pitch, 0)
+        sent.clear()
     }
 
-    private fun start(pitch: Int, velocity: Int, key: Int) {
+    private fun start(pitch: Int, velocity: Int, key: Int, isSoft: Boolean = false) {
         val s = byPitch[pitch.coerceIn(0, 127)] ?: return
         for (v in voices) if (v.pitch == pitch) v.releasing = true
         // The faintest string goes first when there are too many.
         if (voices.size >= MAX_VOICES) voices.minByOrNull { it.gain * it.level * maxOf(0.05, 1 - it.at / it.data.size).toFloat() }?.let(voices::remove)
         val step = Math.pow(2.0, (pitch - s.pitch) / 12.0) * s.rate / sampleRate
-        val loudness = (velocity / 127f).let { it * it * 0.75f + 0.08f }
-        voices += Voice(pitch, s.data, step, loudness, key)
+        val loudness = (velocity / 127f).let { it * it * 0.75f + 0.08f } * if (isSoft) 0.62f else 1f
+        voices += Voice(pitch, s.data, step, loudness, key, isSoft)
     }
 
     private fun release(key: Int) {
         for (v in voices) if (v.key == key) v.releasing = true
+        val pitch = sent.remove(key) ?: return
+        // Another hand may have struck the same key again.
+        if (pitch !in sent.values) instrument?.invoke(pitch, 0)
     }
 
     /** Fills [out] with mono samples between -1 and 1. */
@@ -223,7 +267,13 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
             val n = loaded.notes[e.index]
             when {
                 !e.on -> release(e.index)
-                n.hand == null || n.hand !in muted -> start(n.note.pitch, n.note.velocity, e.index)
+                n.hand != null && n.hand in muted -> Unit
+                instrument != null -> {
+                    if (n.note.pitch in sent.values) instrument?.invoke(n.note.pitch, 0)
+                    sent[e.index] = n.note.pitch
+                    instrument?.invoke(n.note.pitch, n.note.velocity)
+                }
+                else -> start(n.note.pitch, n.note.velocity, e.index)
             }
         }
     }
@@ -241,9 +291,14 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
                 }
                 val part = (v.at - whole).toFloat()
                 val a = v.data[whole]
-                out[i] += (a + (v.data[whole + 1] - a) * part) * (v.gain * v.level * SCALE)
+                var sound = a + (v.data[whole + 1] - a) * part
+                if (v.isSoft) {
+                    v.dark += (sound - v.dark) * SOFTENED
+                    sound = v.dark
+                }
+                out[i] += sound * (v.gain * v.level * SCALE)
                 v.at += v.step
-                if (v.releasing) v.level *= fade
+                if (v.releasing) v.level *= fade else if (v.isUp) v.level *= ringing
             }
             if (v.level < 0.001f) it.remove()
         }
@@ -252,6 +307,9 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
     private companion object {
         const val MAX_VOICES = 96
         const val TOUCH = -1000
+
+        /** How much of the treble the left pedal lets through. */
+        const val SOFTENED = 0.22f
         const val SCALE = 0.9f / 32768f
         // Keeps the curve continuous where the soft clip begins.
         const val SOFT_CLIP = 0.8f / 0.6640368f

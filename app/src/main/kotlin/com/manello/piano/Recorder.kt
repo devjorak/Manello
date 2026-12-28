@@ -26,6 +26,7 @@ class Recorder(
     class Sheet(val written: Transcriber.Written, val score: Score, val began: Double)
 
     private val keys = ArrayList<Trail>()
+    private val feet = ArrayList<Pair<Double, Boolean>>()
     private val changes = Channel<Unit>(Channel.CONFLATED)
 
     override var isOn by mutableStateOf(false)
@@ -52,18 +53,19 @@ class Recorder(
                 val played = keys.map { KeyPress(it.pitch, it.from, it.to ?: now, it.velocity, it.hand, it.finger) }
                 val steady = if (isClicking) 60.0 / bpm else null
                 val (m, s) = meter to scale
-                val fresh = withContext(Dispatchers.Default) { engrave("", played, m, steady, s) }
+                val pedals = pedals(now)
+                val fresh = withContext(Dispatchers.Default) { engrave("", played, pedals, m, steady, s) }
                 if (keys.isNotEmpty() || played.isEmpty()) sheet = fresh
             }
         }
     }
 
-    private fun engrave(title: String, played: List<KeyPress>, meter: Meter, steady: Double?, scale: Double): Sheet {
-        val w = Transcriber.write(title, played, meter, steady, scale)
+    private fun engrave(title: String, played: List<KeyPress>, pedals: List<ClosedFloatingPointRange<Double>>, meter: Meter, steady: Double?, scale: Double): Sheet {
+        val w = Transcriber.write(title, played, meter, steady, scale, pedals)
         return Sheet(w, Engraver.engrave(w.song, w.notes), played.minOfOrNull { it.from } ?: 0.0)
     }
 
-    private fun blank() = engrave("", emptyList(), Meter.FOUR, null, 1.0)
+    private fun blank() = engrave("", emptyList(), emptyList(), Meter.FOUR, null, 1.0)
 
     private fun update() {
         changes.trySend(Unit)
@@ -83,6 +85,7 @@ class Recorder(
 
     override fun clear() {
         keys.clear()
+        feet.clear()
         sheet = blank()
         scale = 1.0
         update()
@@ -93,6 +96,17 @@ class Recorder(
         keys += key
         update()
     }
+
+    /** The right pedal went down or came up at [time] on the same clock as the keys. */
+    fun pedal(isDown: Boolean, time: Double) {
+        if (feet.lastOrNull()?.second ?: false == isDown) return
+        // It may be down already when writing begins.
+        if (!isOn) feet.clear()
+        feet += time to isDown
+        if (isOn && keys.isNotEmpty()) update()
+    }
+
+    private fun pedals(now: Double) = feet.mapIndexedNotNull { i, (at, isDown) -> if (isDown) at..maxOf(at, feet.getOrNull(i + 1)?.first ?: now) else null }
 
     fun lifted() {
         if (isOn) update()
@@ -141,8 +155,9 @@ class Recorder(
     suspend fun file(title: String): ByteArray {
         val now = clock()
         val played = keys.map { KeyPress(it.pitch, it.from, it.to ?: now, it.velocity, it.hand, it.finger) }
+        val pedals = pedals(now)
         return withContext(Dispatchers.Default) {
-            val w = Transcriber.write(title, played, meter, if (isClicking) 60.0 / bpm else null, scale)
+            val w = Transcriber.write(title, played, meter, if (isClicking) 60.0 / bpm else null, scale, pedals)
             MusicXmlWriter.write(w.song, w.notes, w.beat)
         }
     }

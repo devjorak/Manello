@@ -130,6 +130,7 @@ class VideoPicture(
             drawStars(time, 0.8f)
             drawLanes(v)
             drawKeyName(song.scene.keyAt(time), measurer)
+            if (plan.hasName) drawWatermark(measurer, Offset(size.width - 16.dp.toPx(), size.height - 44.dp.toPx()), size = 20f)
             drawFalling(song.scene, time, ahead, v, measurer, labels, stage.colours)
             drawStrikes(song.scene, emptyList(), time, v, stage)
         }
@@ -140,11 +141,6 @@ class VideoPicture(
         if (plan.hasTitle) {
             val shown = if (hasBand) 1f else (1 - (since.toFloat() - 3.5f) / 0.8f).coerceIn(0f, 1f)
             if (shown > 0) title(shown)
-        }
-        if (plan.hasName) {
-            val laid = measurer.measure("Manello", TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = Palette.Ivory.copy(alpha = 0.55f)))
-            val at = if (margin > 0) Offset((size.width - laid.size.width) / 2, size.height - margin * 0.62f - laid.size.height / 2) else Offset(size.width - laid.size.width - 14.dp.toPx(), size.height - laid.size.height - 8.dp.toPx())
-            drawText(laid, topLeft = at)
         }
     }
 

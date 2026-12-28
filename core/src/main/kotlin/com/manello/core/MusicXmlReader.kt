@@ -178,6 +178,7 @@ object MusicXmlReader {
 
                 fun direction(e: Element) {
                     val staff = e.text("staff")?.toIntOrNull() ?: 1
+                    val at = maxOf(0.0, at + (e.text("offset")?.toDoubleOrNull() ?: 0.0) / divisions)
                     for (kind in e.all("direction-type").flatMap { it.children() }) {
                         val type = kind.getAttribute("type")
                         val number = kind.getAttribute("number")
@@ -455,9 +456,9 @@ object SongReader {
             MidiReader.looksLikeMidi(bytes) -> MidiReader.read(bytes, title).let { Song(it.title, it.notes, it.tracks, it.measures, it.tempo, true, it.pedals) }
             MusicXmlReader.looksLikeMusicXml(bytes) -> MusicXmlReader.read(bytes, title)
             bytes.size > 4 && String(bytes, 0, 4, Charsets.ISO_8859_1) == "%PDF" -> throw SongFormatException(
-                "Manello can't read notes from a PDF yet. Export the piece as MusicXML or MIDI, for example from MuseScore, and open that.",
+                "Notes can't be read from a PDF yet. Export the piece as MusicXML or MIDI, for example from MuseScore, and open that.",
             )
-            else -> throw SongFormatException("Manello can open MIDI files (.mid) and sheet music files (.musicxml, .mxl).")
+            else -> throw SongFormatException("This app opens MIDI files (.mid) and sheet music files (.musicxml, .mxl).")
         }
     }
 }

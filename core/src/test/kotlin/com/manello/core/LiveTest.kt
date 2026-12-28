@@ -10,13 +10,25 @@ class LiveTest {
 
     @Test fun `midi keys survive any cut, running status and clock ticks`() {
         val bytes = byteArrayOf(0x90.toByte(), 60, 90, 64, 80, 0xF8.toByte(), 60, 0, 0xB0.toByte(), 64, 127, 64, 0, 0xC0.toByte(), 5, 0xF0.toByte(), 1, 2, 0xF7.toByte(), 0x80.toByte(), 64, 33)
-        val wanted = listOf("60 90", "64 80", "60 0", "true", "false", "64 0")
+        val wanted = listOf("60 90", "64 80", "60 0", "SUSTAIN 1.0", "SUSTAIN 0.0", "64 0")
         for (size in 1..bytes.size) {
             val got = ArrayList<String>()
-            val stream = MidiStream({ p, v -> got += "$p $v" }, { got += "$it" })
+            val stream = MidiStream({ p, v -> got += "$p $v" }, { p, d -> got += "$p $d" })
             for (i in bytes.indices step size) stream.receive(bytes, i, minOf(size, bytes.size - i))
             assertEquals("pieces of $size", wanted, got)
         }
+    }
+
+    @Test fun `all three pedals are heard, and a piano that goes away lets go of everything`() {
+        val got = ArrayList<String>()
+        val stream = MidiStream({ p, v -> got += "$p $v" }, { p, d -> got += "$p ${"%.2f".format(java.util.Locale.ROOT, d)}" })
+        fun send(vararg bytes: Int) = stream.receive(ByteArray(bytes.size) { bytes[it].toByte() }, 0, bytes.size)
+        send(0xB0, 64, 40, 66, 127, 67, 127, 11, 90)
+        assertEquals(listOf("SUSTAIN 0.31", "SOSTENUTO 1.00", "SOFT 1.00"), got)
+        send(0x90, 60, 90, 64, 90, 60, 0)
+        got.clear()
+        send(0xB0, 123, 0)
+        assertEquals(listOf("64 0", "SUSTAIN 0.00", "SOSTENUTO 0.00", "SOFT 0.00"), got)
     }
 
     @Test fun `the song waits for the player`() {
