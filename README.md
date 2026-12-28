@@ -13,7 +13,11 @@ Open this folder in Android Studio, let it sync, and press Run. It needs a phone
 
 It can't read notes from a PDF or a photo.
 
-65 classical pieces come with the app. They are listed in `tools/songs/catalog.tsv`.
+MIDI files that were played by hand get a clean score: the app finds the bars, the key and simple note lengths. What you hear stays exactly what is in the file, with its timing, loudness and pedal.
+
+65 classical pieces come with the app, listed in `tools/songs/catalog.tsv`. Another 26 are written out in `Demos.kt` and `Tunes.kt`: tunes in the public domain, and pop pieces made for Manello.
+
+Every piece also comes as "Easier" and "Easy", worked out by `Simplifier.kt`. Touch a falling note to give it another finger. The app checks that a hand can really do it and fits the other fingers around it.
 
 ## Play along on a real piano
 
@@ -28,9 +32,17 @@ In "Play the piano", tap "Write sheet music" and play on the screen or on a conn
 
 `Transcriber.kt` finds the beat, bars, key and note lengths. `MusicXmlWriter.kt` writes the file.
 
-## Background
+## Hands, picture and music
 
-The button with the sliders changes the background picture and the background music. "Match the piece" shows the composer. Users can also pick their own photo and their own song. Background music plays on the first screen and in free play, and pauses in a piece.
+The button with the brush opens three pages:
+
+- Hands: eight kinds, from slim pianist hands to anime, cartoon, cat, robot and skeleton hands, in many colours and with finishes such as glass, neon and galaxy. All of them share one skeleton, so they all play with the same fingers.
+- Picture: "Match the piece" shows the composer. Users can also pick their own photo.
+- Music: a piece from the app or the user's own song, cut to the part they like. It plays on the first screen and in free play, and in pieces too if they want.
+
+## Make a video
+
+"Make a video" in the options of a piece films it for TikTok, Shorts and Reels (9:16), YouTube (16:9), Instagram posts (4:5) or a square, up to 1080p and 60 pictures a second. `VideoPicture.kt` draws the pictures, and `VideoMaker.kt` turns them and the piano into an MP4 on the phone itself.
 
 ## How it decides
 
@@ -47,7 +59,8 @@ The comfort weights in `Hands.kt` were learned from about 6,800 finger numbers t
 - `core`: plain Kotlin with no Android in it. File readers, fingering, score layout, hand movement and the sound mixer.
 - `app`: the Android app, written with Jetpack Compose.
 
-- `tools/hands`: models the hands in Blender without opening its window and writes `hand.bin`. Run `python model_hand.py OUT_DIR` with the `bpy`, `numpy` and `scikit-image` packages.
+- `tools/hands`: models the hands in Blender without opening its window. `python model_hand.py OUT_DIR STYLE` writes `hand-STYLE.bin` for the app and `hand-STYLE.blend` to look at. It needs the `bpy`, `numpy` and `scikit-image` packages.
+- `tools/icon`: renders the app icon in Blender.
 - `tools/pictures`: draws the concert hall, candlelight and moonlight pictures in Blender, and prepares the portraits of the composers.
 - `tools/songs`: turns LilyPond's MIDI output into the songs of the app.
 
