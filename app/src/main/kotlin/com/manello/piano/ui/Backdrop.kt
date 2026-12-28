@@ -14,16 +14,21 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.manello.piano.Pictures
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import kotlin.math.roundToInt
 
 /** Where screens get their pictures. Without one they stay plain, as in a preview. */
 val LocalPictures = staticCompositionLocalOf<Pictures?> { null }
@@ -42,12 +47,13 @@ fun picture(id: String?, size: Int): ImageBitmap? {
 /** Fills the space with picture [id]. [strength] says how clearly it shows, so that notes stay easy to read. */
 @Composable
 fun Backdrop(id: String?, strength: Float, modifier: Modifier = Modifier) {
-    val image = picture(id, 1200)
-    val isPortrait = LocalPictures.current?.all?.firstOrNull { it.id == id }?.isComposer != false
+    // Sheet music would cover the face of a composer, so the stage shows it where the notes fall.
+    val isPortrait = LocalPictures.current?.faceIn(id) != null
+    val image = if (isPortrait) null else picture(id, 1200)
     Box(modifier.fillMaxSize().background(Palette.Night).clipToBounds()) {
         if (image != null) {
-            // Faces are in the upper half of a portrait. Scenes move up, clear of the keys.
-            Image(image, null, Modifier.fillMaxSize(), alignment = if (isPortrait) UPPER else LOWER, contentScale = ContentScale.Crop, alpha = 0.25f + 0.75f * strength)
+            // Scenes move up, clear of the keys.
+            Image(image, null, Modifier.fillMaxSize(), alignment = LOWER, contentScale = ContentScale.Crop, alpha = 0.25f + 0.75f * strength)
             Canvas(Modifier.fillMaxSize()) {
                 val shade = 0.72f - 0.68f * strength
                 drawRect(
@@ -57,13 +63,43 @@ fun Backdrop(id: String?, strength: Float, modifier: Modifier = Modifier) {
                     ),
                 )
             }
-        } else {
+        } else if (!isPortrait) {
             Canvas(Modifier.fillMaxSize()) { drawNight(0.0) }
         }
     }
 }
 
-private val UPPER: Alignment = BiasAlignment(0f, -0.45f)
+/** Shows composer [id] with the face in view, however flat the space is. Draws nothing for a scene. */
+@Composable
+fun ComposerBehind(id: String?, strength: Float, modifier: Modifier) {
+    val face = LocalPictures.current?.faceIn(id) ?: return
+    val image = picture(id, 1200) ?: return
+    Canvas(modifier.clipToBounds()) {
+        // A tiny head between the notes would look odd. The bar at the top shows it then.
+        if (size.height < 90.dp.toPx()) return@Canvas
+        val fills = maxOf(size.width / image.width, size.height / image.height)
+        val scale = minOf(fills, (if (size.width < size.height * 2.2f) 0.86f else 1.1f) * size.height / (face.size * image.height))
+        val width = image.width * scale
+        val height = image.height * scale
+        val left = if (width >= size.width) (size.width / 2 - face.x * width).coerceIn(size.width - width, 0f) else (size.width - width) / 2
+        val top = (size.height * 0.47f - face.y * height).coerceIn(size.height - height, 0f)
+        drawImage(
+            image, dstOffset = IntOffset(left.roundToInt(), top.roundToInt()), dstSize = IntSize(width.roundToInt(), height.roundToInt()),
+            alpha = 0.3f + 0.7f * strength, filterQuality = FilterQuality.Medium,
+        )
+        val shade = 0.5f - 0.46f * strength
+        drawRect(Brush.verticalGradient(0f to Palette.Night.copy(alpha = shade), 0.6f to Palette.Night.copy(alpha = shade), 1f to Palette.Night.copy(alpha = shade + 0.35f)))
+        // A narrow picture melts into the dark on both sides.
+        if (width < size.width) {
+            val melt = width * 0.22f
+            drawRect(Brush.horizontalGradient(listOf(Palette.Night, Color.Transparent), left - 1, left + melt), Offset(left - 1, 0f), Size(melt + 1, size.height))
+            drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Palette.Night), left + width - melt, left + width + 1), Offset(left + width - melt, 0f), Size(melt + 1, size.height))
+        }
+    }
+}
+
+internal fun Pictures.faceIn(id: String?) = all.firstOrNull { it.id == id }?.face
+
 private val LOWER: Alignment = BiasAlignment(0f, 0.3f)
 
 /** Any number between 0 and 1 that is always the same for the same input. */
