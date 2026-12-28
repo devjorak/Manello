@@ -15,7 +15,7 @@ fun plain(text: String) = Normalizer.normalize(text.trim().lowercase(), Normaliz
 
 /** The pictures behind the music: scenes, composers, and one of the user's own. */
 class Pictures(private val context: Context) {
-    /** [words] are what a composer's name contains. Scenes have none. */
+    /** One of [words] is in every way to write a composer's name. Scenes have none. */
     class Entry(val id: String, val name: String, val words: List<String>, val credit: String) {
         val isComposer get() = words.isNotEmpty()
     }
@@ -35,7 +35,9 @@ class Pictures(private val context: Context) {
     /** The composer named in [text], or else a scene that always is the same for the same text. */
     fun matching(text: String): String {
         val name = plain(text)
-        return all.firstOrNull { e -> e.words.any { it in name } }?.id ?: scenes[Math.floorMod(name.hashCode(), scenes.size)].id
+        // Whole words only: Offenbach is not Bach.
+        val words = name.split(Regex("[^a-z]+")).toSet()
+        return all.firstOrNull { e -> e.words.any(words::contains) }?.id ?: scenes[Math.floorMod(name.hashCode(), scenes.size)].id
     }
 
     /** What to show for a song when the user chose [choice]. Null is the night sky, which needs no picture. */

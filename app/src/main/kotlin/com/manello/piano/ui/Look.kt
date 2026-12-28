@@ -62,12 +62,11 @@ interface LookChoices {
 
 @Composable
 fun LookPanel(choices: LookChoices, onClose: () -> Unit) {
-    Box(
-        Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClickLabel = "Close", onClick = onClose),
-        contentAlignment = Alignment.BottomCenter,
-    ) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        // Beside the panel and not around it, or a screen reader takes the whole panel for one button.
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClickLabel = "Close", onClick = onClose))
         Surface(
-            Modifier.widthIn(max = 640.dp).fillMaxWidth().fillMaxHeight(0.88f).clickable(enabled = false) {},
+            Modifier.widthIn(max = 640.dp).fillMaxWidth().fillMaxHeight(0.88f),
             color = Palette.Panel, shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         ) {
             LazyColumn(contentPadding = PaddingValues(vertical = 16.dp)) {
