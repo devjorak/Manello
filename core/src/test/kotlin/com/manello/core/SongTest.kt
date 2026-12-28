@@ -80,10 +80,14 @@ class HandTest {
             for (hand in Hand.entries) {
                 val motion = HandMotion(a.fingering.notes, hand)
                 for (n in a.fingering.notes.filter { it.hand == hand }) {
-                    val pose = motion.at(n.note.start + 0.004)!!
-                    val miss = DoubleArray(5)
-                    pose.bones(miss)
-                    assertTrue("${d.title} ${n.note.start} finger ${n.finger} misses by ${miss[n.finger - 1]}", miss[n.finger - 1] < 6)
+                    // Also when the arm has sunk deepest.
+                    for (after in listOf(0.004, 0.075)) {
+                        val pose = motion.at(n.note.start + after)!!
+                        if (!pose.pressed[n.finger - 1]) continue
+                        val miss = DoubleArray(5)
+                        pose.bones(miss)
+                        assertTrue("${d.title} ${n.note.start} finger ${n.finger} misses by ${miss[n.finger - 1]}", miss[n.finger - 1] < 6)
+                    }
                 }
             }
         }
@@ -112,6 +116,19 @@ class HandTest {
         val notes = listOf(60, 64, 67, 71).mapIndexed { i, p -> PlayedNote(Note(p, i * 0.018, 2.0), Hand.RIGHT, i + 1, 2.0) } +
             PlayedNote(Note(72, 0.08, 1.0), Hand.RIGHT, 1, 1.0)
         assertTrue(HandMotion(notes.sortedBy { it.note.start }, Hand.RIGHT).at(1.0) != null)
+    }
+
+    @Test fun `the arm falls into loud keys and floats back up`() {
+        fun low(velocity: Int, count: Int): Double {
+            val notes = listOf(60, 64, 67).take(count).mapIndexed { i, p -> PlayedNote(Note(p, 2.0, 4.0, velocity), Hand.RIGHT, i * 2 + 1, 4.0) }
+            val motion = HandMotion(notes, Hand.RIGHT)
+            assertTrue("rises first", motion.at(1.85)!!.palm.height > motion.at(3.5)!!.palm.height + 1)
+            return motion.at(3.5)!!.palm.height - motion.at(2.08)!!.palm.height
+        }
+        assertTrue(low(80, 1) in 4.0..12.0)
+        assertTrue(low(110, 1) > low(80, 1) + 2)
+        assertTrue(low(80, 3) > low(80, 1) + 1)
+        assertTrue(low(40, 1) < 4)
     }
 
     @Test fun `hands never jerk`() {
