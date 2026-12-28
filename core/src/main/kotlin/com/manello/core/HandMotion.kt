@@ -26,6 +26,8 @@ class HandPose(private val poser: HandPoser, val hand: Hand, val palm: HandPoser
         )
     }
 
+    internal fun strain() = poser.strain(palm, tips)
+
     /** The matrices that bend [HandModel] into this pose. */
     fun bones(miss: DoubleArray? = null) = FloatArray(HandModel.BONES * 12).also { poser.pose(palm, tips, it, miss) }
 }
@@ -69,10 +71,21 @@ internal object Landing {
     /** How far a free finger may lag behind the place where it hangs. */
     fun trail(f: Int) = if (f == 0) 60.0 else 24.0
 
-    /** Fingers lie side by side. A free one makes room for its neighbours. */
-    fun separate(tips: DoubleArray, pressed: BooleanArray) {
+    /**
+     * Makes the fingers belong to one hand. Idle ones go along with their neighbours, as tendons
+     * make them, keep clear of each other, and no finger is ever longer than it is.
+     */
+    fun relax(poser: HandPoser, palm: HandPoser.Palm, tips: DoubleArray, pressed: BooleanArray, busy: DoubleArray) {
+        val offX = DoubleArray(5) { (tips[it * 3] - palm.x - poser.restX(it, palm)) * busy[it] }
+        for (f in 1..4) {
+            var x = 0.0
+            if (f > 1) x += offX[f - 1] * 0.45
+            if (f < 4) x += offX[f + 1] * 0.45
+            tips[f * 3] += x.coerceIn(-20.0, 20.0) * (1 - busy[f])
+        }
         for (f in 2..4) if (!pressed[f]) tips[f * 3] = maxOf(tips[f * 3], tips[f * 3 - 3] + BESIDE)
         for (f in 3 downTo 1) if (!pressed[f]) tips[f * 3] = minOf(tips[f * 3], tips[f * 3 + 3] - BESIDE)
+        for (f in 0..4) poser.restrain(f, palm, tips, pressed[f])
     }
 
     /** Closest two fingertips can be. */
@@ -99,11 +112,14 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
     private class Strike(val time: Double, val fingers: List<Int>, val keys: List<Double>, val blacks: List<Boolean>, val struck: List<Boolean>, val releaseAt: Double)
 
     /** A place the hand passes through. */
-    private class Knot(val time: Double, val x: Double, val y: Double, val roll: Double)
+    private class Knot(val time: Double, val x: Double, val y: Double, val roll: Double, val height: Double = HandPoser.HEIGHT, val turn: Double = 0.0) {
+        /** The same hold at another [time]. */
+        fun at(time: Double, y: Double = this.y) = Knot(time, x, y, roll, height, turn)
+    }
 
     private class Leap(val from: Double, val to: Double, val height: Double)
 
-    private class Press(val from: Double, val to: Double, val x: Double, val y: Double, val black: Boolean)
+    private class Press(val from: Double, var to: Double, val x: Double, val y: Double, val black: Boolean)
 
     private val direction = if (hand == Hand.RIGHT) 1.0 else -1.0
     private val poser = HandPoser(size)
@@ -122,7 +138,8 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
         val places = places(strikes)
         presses = Array(5) { f -> pressesOf(f, notes, strikes, places) }
         connect(strikes, places)
-        slopes = arrayOf(slope { it.x }, slope { it.y }, slope { it.roll })
+        slopes = arrayOf(slope { it.x }, slope { it.y }, slope { it.roll }, slope { it.height }, slope { it.turn })
+        letGo()
     }
 
     private fun strikes(mine: List<PlayedNote>): List<Strike> {
@@ -185,12 +202,15 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
             val yaw = Landing.yaw(x, elbow)
             val near = HandPoser.Palm(x, y / weight, HandPoser.HEIGHT, yaw, Landing.roll(s.fingers.filterIndexed { n, _ -> s.struck[n] }))
             val deep = Landing.deep(s.fingers, s.blacks)
-            val palm = poser.settle(near, s.fingers.indices.map { Landing.key(s.fingers[it], s.keys[it], s.blacks[it], deep) })
-            Knot(s.time, palm.x, palm.y, palm.roll)
+            val keys = s.fingers.indices.map { Landing.key(s.fingers[it], s.keys[it], s.blacks[it], deep) }
+            var (palm, strain) = poser.settled(near, keys)
+            // Rather than stretch for keys that are still down, the hand leaves them to the pedal.
+            if (strain > TOO_FAR && false in s.struck) palm = poser.settle(near, keys.filterIndexed { n, _ -> s.struck[n] })
+            Knot(s.time, palm.x, palm.y, palm.roll, palm.height, palm.yaw - Landing.yaw(palm.x, elbow))
         }
     }
 
-    private fun palmOf(k: Knot) = HandPoser.Palm(k.x, k.y, HandPoser.HEIGHT, Landing.yaw(k.x, elbow), k.roll)
+    private fun palmOf(k: Knot) = HandPoser.Palm(k.x, k.y, k.height, Landing.yaw(k.x, elbow) + k.turn, k.roll)
 
     private fun pressesOf(f: Int, notes: List<PlayedNote>, strikes: List<Strike>, places: List<Knot>): List<Press> {
         val ends = notes.filter { it.hand == hand && it.finger == f + 1 }
@@ -204,7 +224,8 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
             // A finger that the next strikes no longer count on lets go in time.
             var j = i + 1
             while (j < strikes.size && strikes[j].time < end) {
-                if (f !in strikes[j].fingers) end = maxOf(s.time + 0.03, strikes[j].time - 0.01) else j++
+                if (f !in strikes[j].fingers) end = maxOf(s.time + 0.03, strikes[j].time - 0.01)
+                j++
             }
             val palm = palmOf(places[i])
             val x = Landing.x(f, s.keys[at], s.blacks[at], palm, poser)
@@ -234,12 +255,12 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
                 if (gap > 3.5 && k.time - strikes[i - 1].releaseAt > 3.0) {
                     // Nothing to do for a while: lean back, and come forward in time.
                     val out = strikes[i - 1].releaseAt + 0.4
-                    knots += Knot(out, before.x, before.y, before.roll)
+                    knots += before.at(out)
                     knots += Knot(out + 0.8, before.x, before.y - AWAY, 0.0)
                     knots += Knot(k.time - 1.1, before.x, before.y - AWAY, 0.0)
                     if (far > LEAP) leaps += Leap(k.time - 1.1, k.time, 12.0)
                 } else if (far > LEAP || gap > travel + 0.3) {
-                    if (leave - before.time > 0.05) knots += Knot(leave, before.x, before.y, before.roll)
+                    if (leave - before.time > 0.05) knots += before.at(leave)
                     if (far > LEAP) leaps += Leap(maxOf(leave, before.time), k.time, minOf(34.0, (far - LEAP) * 0.16))
                 }
             }
@@ -247,7 +268,7 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
         }
         val last = places.last()
         val done = strikes.maxOf { it.releaseAt } + 0.3
-        knots += Knot(done, last.x, last.y, last.roll)
+        knots += last.at(done)
         knots += Knot(done + 1.0, last.x, last.y - AWAY, 0.0)
     }
 
@@ -283,35 +304,54 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
             val w = v * u
             return p * (2 * w - 3 * v + 1) + q * (3 * v - 2 * w) + h * (s[i] * (w - 2 * v + u) + s[i + 1] * (w - v))
         }
-        return Knot(time, blend(a.x, b.x, slopes[0]), blend(a.y, b.y, slopes[1]), blend(a.roll, b.roll, slopes[2]))
+        return Knot(time, blend(a.x, b.x, slopes[0]), blend(a.y, b.y, slopes[1]), blend(a.roll, b.roll, slopes[2]), blend(a.height, b.height, slopes[3]), blend(a.turn, b.turn, slopes[4]))
     }
 
-    fun at(time: Double): HandPose? {
-        if (knots.isEmpty()) return null
+    private fun palmAt(time: Double): HandPoser.Palm {
         val k = knotAt(time)
-        var height = HandPoser.HEIGHT
+        var height = k.height
         val l = leaps.binarySearchBy(time) { it.from }.let { if (it >= 0) it else -it - 2 }
         leaps.getOrNull(l)?.let {
             val u = (time - it.from) / (it.to - it.from)
             if (u in 0.0..1.0) height += it.height * 16 * u * u * (1 - u) * (1 - u)
         }
         val speed = (knotAt(time + 0.05).x - knotAt(time - 0.05).x) / 0.1
-        val yaw = Landing.yaw(k.x, elbow) + (speed * 0.00022).coerceIn(-0.09, 0.09)
-        val palm = HandPoser.Palm(k.x, k.y, height, yaw, k.roll)
+        val yaw = Landing.yaw(k.x, elbow) + k.turn + (speed * 0.00022).coerceIn(-0.09, 0.09)
+        return HandPoser.Palm(k.x, k.y, height, yaw, k.roll)
+    }
+
+    /** A finger holds its key only for as long as the moving hand lets it. The pedal does the rest. */
+    private fun letGo() {
         val tips = DoubleArray(15)
-        val pressed = BooleanArray(5) { f -> finger(f, time, palm, tips) }
-        Landing.separate(tips, pressed)
+        for (f in 0..4) for (p in presses[f]) {
+            var t = p.from + 0.04
+            while (t < p.to) {
+                set(tips, f, p.x, p.y, Landing.down(p.black))
+                if (poser.restrain(f, palmAt(t), tips, true) > 1.5) p.to = t
+                t += 0.02
+            }
+        }
+    }
+
+    fun at(time: Double): HandPose? {
+        if (knots.isEmpty()) return null
+        val palm = palmAt(time)
+        val tips = DoubleArray(15)
+        val busy = DoubleArray(5)
+        val pressed = BooleanArray(5) { f -> finger(f, time, palm, tips, busy) }
+        Landing.relax(poser, palm, tips, pressed, busy)
         return HandPose(poser, hand, palm, tips, pressed)
     }
 
-    /** Puts fingertip [f] into [tips] and says whether it holds a key down. */
-    private fun finger(f: Int, time: Double, palm: HandPoser.Palm, tips: DoubleArray): Boolean {
+    /** Puts fingertip [f] into [tips] and how much it is at work into [busy]. Says whether it holds a key down. */
+    private fun finger(f: Int, time: Double, palm: HandPoser.Palm, tips: DoubleArray, busy: DoubleArray): Boolean {
         val list = presses[f]
         val found = list.binarySearchBy(time) { it.from }
         val i = if (found >= 0) found else -found - 2
         val last = list.getOrNull(i)
         if (last != null && time < last.to) {
             set(tips, f, last.x, last.y, Landing.down(last.black))
+            busy[f] = 1.0
             return true
         }
         // Free fingers travel with the hand. All their own movement is measured from where they hang.
@@ -324,6 +364,7 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
         if (last != null) {
             val since = time - last.to
             val away = 1 - ease(since / 0.16)
+            busy[f] = away
             dx = (last.x - hangX).coerceIn(-trail, trail) * away
             dy = (last.y - hangY).coerceIn(-trail, trail) * away
             z = Landing.down(last.black) + (maxOf(z, Landing.hover(hangY + dy)) - Landing.down(last.black)) * ease(since / 0.075)
@@ -336,6 +377,7 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
             if (left < reach) {
                 val drop = minOf(0.05, reach * 0.45)
                 val go = ease((reach - left) / (reach - drop * 0.6))
+                busy[f] = maxOf(busy[f], go)
                 // Close to the strike nothing holds the finger back any more.
                 val free = trail + 200 * ease(1 - left / 0.07)
                 dx += ((next.x - hangX).coerceIn(-free, free) - dx) * go
@@ -361,6 +403,9 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
 
     private companion object {
         const val TOGETHER = 0.015
+
+        /** Discomfort at which a finger gives up a key it still holds. */
+        const val TOO_FAR = 90.0
 
         /** Millimetres the hand can shift without leaving the keys. */
         const val LEAP = 45.0
