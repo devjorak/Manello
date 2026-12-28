@@ -9,6 +9,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasAnyDescendant
+import androidx.compose.ui.test.hasScrollToNodeAction
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performScrollToNode
+import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
@@ -200,8 +206,12 @@ class ScreensTest {
 
     @Test fun `background picture and music`() {
         val look = FakeLook()
-        compose.setContent { App { LookPanel(look) {} } }
+        var closed = false
+        compose.setContent { App { LookPanel(look) { closed = true } } }
         save("look")
+        compose.onNodeWithText("Background picture").performTouchInput { click() }
+        assertTrue("closed by a touch inside", !closed)
+        compose.onNode(hasScrollToNodeAction() and hasAnyDescendant(hasText("My photo")) and !hasAnyDescendant(hasText("Off"))).performScrollToNode(hasText("Candlelight"))
         compose.onNodeWithText("Candlelight").performClick()
         assertEquals("candles", look.picture)
         compose.onNodeWithText("Calm mix").performClick()

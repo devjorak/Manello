@@ -209,11 +209,9 @@ private fun WritingControls(writing: Writing, modifier: Modifier, onDone: () -> 
 private fun Finish(writing: Writing, onStay: () -> Unit, onDiscard: () -> Unit) {
     var title by rememberSaveable { mutableStateOf("") }
     BackHandler(onBack = onStay)
-    Box(
-        Modifier.fillMaxSize().background(Palette.Night.copy(alpha = 0.7f)).clickable(onClickLabel = "Keep playing", onClick = onStay).windowInsetsPadding(WindowInsets.safeDrawing),
-        contentAlignment = Alignment.Center,
-    ) {
-        Surface(Modifier.padding(16.dp).widthIn(max = 520.dp).clickable(enabled = false) {}, shape = RoundedCornerShape(24.dp), color = Palette.Panel) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+        Box(Modifier.fillMaxSize().background(Palette.Night.copy(alpha = 0.7f)).clickable(onClickLabel = "Keep playing", onClick = onStay))
+        Surface(Modifier.windowInsetsPadding(WindowInsets.safeDrawing).padding(16.dp).widthIn(max = 520.dp), shape = RoundedCornerShape(24.dp), color = Palette.Panel) {
             Column(Modifier.verticalScroll(rememberScrollState()).padding(20.dp)) {
                 Text("Your sheet music", style = MaterialTheme.typography.titleLarge, color = Palette.Ivory)
                 OutlinedTextField(

@@ -370,9 +370,10 @@ private fun fourBars(song: Song, now: Double): ClosedFloatingPointRange<Double> 
 @Composable
 private fun Details(song: LoadedSong, transport: Transport, onHandSize: (HandSize) -> Unit, onClose: () -> Unit) {
     val a = song.analysis
-    Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).clickable(onClickLabel = "Close", onClick = onClose), contentAlignment = Alignment.BottomCenter) {
+    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
+        Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.6f)).clickable(onClickLabel = "Close", onClick = onClose))
         Surface(
-            Modifier.widthIn(max = 640.dp).fillMaxWidth().fillMaxHeight(0.86f).clickable(enabled = false) {},
+            Modifier.widthIn(max = 640.dp).fillMaxWidth().fillMaxHeight(0.86f),
             color = Palette.Panel, shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         ) {
             LazyColumn(contentPadding = PaddingValues(20.dp)) {
