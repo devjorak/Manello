@@ -1,0 +1,84 @@
+package com.manello.piano
+
+import android.os.Handler
+import android.os.Looper
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableDoubleStateOf
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import com.manello.core.Camera
+import com.manello.core.HandPose
+import com.manello.core.HandSize
+import com.manello.core.Keyboard
+import com.manello.core.LiveHands
+import com.manello.piano.ui.Held
+import com.manello.piano.ui.Trail
+import java.util.concurrent.Executors
+
+/** What the player does right now: keys, fingers, and the hands that go with them. */
+class LivePiano(size: HandSize) {
+    private val brain = LiveHands(size)
+
+    /** Choosing a finger takes a moment on a slow phone, and drawing must not wait for it. */
+    private val thinker = Executors.newSingleThreadExecutor { Thread(it, "fingers").apply { isDaemon = true } }
+    private val main = Handler(Looper.getMainLooper())
+    private val began = System.nanoTime()
+
+    var time by mutableDoubleStateOf(0.0)
+        private set
+    var held by mutableStateOf<Map<Int, Held>>(emptyMap())
+        private set
+    var trails by mutableStateOf<List<Trail>>(emptyList())
+        private set
+
+    private var centre = Keyboard.x(60)
+    private var width = 0.0
+
+    private fun clock() = (System.nanoTime() - began) / 1e9
+
+    /** Everything here is called on the main thread. */
+    fun press(pitch: Int, velocity: Int) {
+        val at = clock()
+        thinker.execute {
+            val n = brain.press(pitch, velocity, at)
+            val down = brain.held()
+            main.post {
+                held = down.associate { it.note.pitch to Held(it.hand, it.finger) }
+                trails = trails.filter { it.to.let { end -> end == null || end > at - 4 } } + Trail(pitch, n?.hand, n?.finger ?: 0, at, null)
+            }
+        }
+    }
+
+    fun lift(pitch: Int) {
+        val at = clock()
+        thinker.execute {
+            brain.lift(pitch, at)
+            main.post {
+                held = held - pitch
+                trails.lastOrNull { it.pitch == pitch && it.to == null }?.to = at
+            }
+        }
+    }
+
+    fun hands(): List<HandPose> = brain.poses(time)
+
+    fun onFrame() {
+        val now = clock()
+        val step = (now - time).coerceIn(0.0, 0.1)
+        time = now
+        val recent = trails.filter { it.to.let { end -> end == null || end > now - 3 } }.map { Keyboard.x(it.pitch) }
+        if (recent.isEmpty()) return
+        val follow = 1 - Math.exp(-step * 2.5)
+        centre += ((recent.min() + recent.max()) / 2 - centre) * follow
+        width += (recent.max() - recent.min() + 6 * Keyboard.WHITE_WIDTH - width) * follow
+    }
+
+    /** Glides to where the player is. */
+    fun window(smallest: Double): Pair<Double, Double> {
+        time // Read so that the picture moves with the clock.
+        val w = maxOf(smallest, width).coerceAtMost(Camera.FULL)
+        return (centre - w / 2).coerceIn(0.0, Camera.FULL - w) to w
+    }
+
+    fun close() = thinker.shutdown()
+}

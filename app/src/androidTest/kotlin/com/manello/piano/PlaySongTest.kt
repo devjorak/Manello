@@ -1,19 +1,24 @@
 package com.manello.piano
 
+import android.content.pm.PackageManager
 import android.net.Uri
+import android.util.Log
 import androidx.compose.ui.test.ExperimentalTestApi
 import androidx.compose.ui.test.assertIsDisplayed
-import androidx.compose.ui.test.hasContentDescription
-import androidx.compose.ui.test.hasScrollAction
+import androidx.compose.ui.test.hasScrollToNodeAction
 import androidx.compose.ui.test.hasText
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
+import androidx.compose.ui.test.onAllNodesWithText
+import androidx.compose.ui.test.onFirst
 import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollToNode
 import androidx.lifecycle.ViewModelProvider
+import androidx.test.platform.app.InstrumentationRegistry
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
+import org.junit.Assume.assumeTrue
 import org.junit.Rule
 import org.junit.Test
 import java.io.File
@@ -32,13 +37,14 @@ class PlaySongTest {
     }
 
     private fun open(title: String) {
-        compose.onNode(hasScrollAction()).performScrollToNode(hasText(title))
+        compose.onNode(hasScrollToNodeAction()).performScrollToNode(hasText(title))
         compose.onNodeWithText(title).performClick()
     }
 
     @Test fun demoPlaysAndTimeMoves() {
         open("Ode to Joy")
         waitForVerdict("Possible")
+        compose.runOnUiThread { if (model.isFollowing) model.follow(false) }
         // The screen redraws for as long as the song plays, so drive the clock by hand.
         compose.mainClock.autoAdvance = false
         compose.onNodeWithContentDescription("Play").performClick()
@@ -101,8 +107,76 @@ class PlaySongTest {
         compose.onNodeWithText("Open MIDI or sheet music").assertIsDisplayed()
     }
 
+    /** Screens that never stand still would keep the test waiting, so it moves their clock itself. */
+    private fun runUntil(seconds: Int, done: () -> Boolean): Boolean {
+        val end = System.currentTimeMillis() + seconds * 1000
+        while (System.currentTimeMillis() < end) {
+            compose.mainClock.advanceTimeByFrame()
+            Thread.sleep(16)
+            if (done()) return true
+        }
+        return false
+    }
+
+    /** Goes to a place that the computer that runs the tests can read. */
+    private fun picture(name: String) {
+        runUntil(1) { false }
+        InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("screencap -p /sdcard/$name.png")
+            .let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { out -> out.readBytes() } }
+    }
+
+    @Test fun aConnectedPianoMovesTheHands() {
+        val phone = compose.activity.packageManager
+        assumeTrue("This device has no MIDI", phone.hasSystemFeature(PackageManager.FEATURE_MIDI))
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { model.freePlay() }
+        assertTrue("no piano found", runUntil(20) { model.piano != null })
+        assertTrue("keys ${model.held.keys}", runUntil(20) { model.held.size == 4 })
+        val fingers = model.held.toSortedMap().values.map { "${it.hand}${it.finger}" }
+        assertEquals(listOf("RIGHT1", "RIGHT2", "RIGHT5"), fingers.drop(1))
+        assertTrue(fingers[0].startsWith("LEFT"))
+        picture("free-play")
+    }
+
+    @Test fun theSongFollowsThePlayer() {
+        open("Ode to Joy")
+        waitForVerdict("Possible")
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { if (!model.isFollowing) model.follow(true) }
+        assertTrue(runUntil(5) { 64 in model.wanted })
+        // It waits for as long as the player does.
+        runUntil(2) { false }
+        assertTrue("went on alone to ${model.time}", model.time < 0.1)
+        for (step in 0 until 6) {
+            val keys = model.wanted
+            compose.runOnUiThread { keys.forEach(model::press) }
+            runUntil(1) { model.wanted != keys && model.wanted.isNotEmpty() }
+            compose.runOnUiThread { keys.forEach(model::lift) }
+        }
+        assertTrue("only at ${model.time}", runUntil(5) { model.time > 2 })
+        picture("follow")
+        compose.runOnUiThread { model.follow(false) }
+    }
+
+    @Test fun handsPlayAFamousPiece() {
+        val began = System.currentTimeMillis()
+        open("Fantaisie-Impromptu")
+        waitForVerdict("Possible")
+        Log.i("Manello", "Fantaisie-Impromptu opened in ${System.currentTimeMillis() - began} ms")
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { if (model.isFollowing) model.follow(false) }
+        for ((i, second) in listOf(12.0, 14.03, 30.0).withIndex()) {
+            compose.runOnUiThread { model.seek(second) }
+            picture("fantaisie-$i")
+        }
+        compose.runOnUiThread { model.home() }
+        compose.mainClock.autoAdvance = true
+    }
+
     @Test fun freePlayOpens() {
-        compose.onNodeWithText("Play the piano").performClick()
-        compose.waitUntilAtLeastOneExists(hasContentDescription("Higher keys"), 5_000)
+        compose.mainClock.autoAdvance = false
+        compose.runOnUiThread { model.freePlay() }
+        runUntil(1) { false }
+        compose.onAllNodesWithText("Play the piano").onFirst().assertIsDisplayed()
     }
 }

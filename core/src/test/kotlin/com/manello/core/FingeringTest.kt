@@ -24,6 +24,24 @@ class FingeringTest {
         assertEquals("5 4 3 2 1 3 2 1", fingers("E2 F#2 G#2 A2 B2 C#3 D#3 E3", left))
     }
 
+    /** Two octaves up and down, with the thumb tucks that every method book prints. */
+    @Test fun `scales in both hands`() {
+        val steps = intArrayOf(0, 2, 4, 5, 7, 9, 11, 12, 14, 16, 17, 19, 21, 23, 24)
+        val names = arrayOf("C", "C#", "D", "D#", "E", "F", "F#", "G", "G#", "A", "A#", "B")
+        fun check(root: Int, hand: Hand, up: String) {
+            val keys = steps.map { root + it }.map { names[it % 12] + (it / 12 - 1) }
+            assertEquals("up from ${keys[0]}, $hand", up, fingers(keys.joinToString(" "), hand).replace(" ", ""))
+            assertEquals("down to ${keys[0]}, $hand", up.reversed(), fingers(keys.reversed().joinToString(" "), hand).replace(" ", ""))
+        }
+        for (root in listOf(0, 2, 4, 7, 9)) {
+            check(60 + root, right, "123123412312345")
+            check(36 + root, left, "543213214321321")
+        }
+        check(59, right, "123123412312345")
+        check(47, left, "432143213214321")
+        check(41, left, "543213214321321")
+    }
+
     @Test fun `triads and their inversions`() {
         assertEquals("135", fingers("C4+E4+G4", right))
         assertEquals("125", fingers("E4+G4+C5", right))

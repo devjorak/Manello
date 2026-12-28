@@ -38,20 +38,23 @@ import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.ui.viewinterop.AndroidView
 import com.manello.core.Camera
 import com.manello.core.Hand
 import com.manello.core.HandMotion
 import com.manello.core.HandPose
+import com.manello.core.HandSize
 import com.manello.core.Keyboard
 import com.manello.core.PlayedNote
 import com.manello.core.pitchName
 
 /** Everything the stage needs, worked out once per song. */
-class StageScene(val notes: List<PlayedNote>, duration: Double) {
-    val left = HandMotion(notes, Hand.LEFT)
-    val right = HandMotion(notes, Hand.RIGHT)
+class StageScene(val notes: List<PlayedNote>, duration: Double, size: HandSize = HandSize.MEDIUM) {
+    private val motions = Hand.entries.map { HandMotion(notes, it, size) }
     val camera = Camera(notes.map { it.note }, duration)
     private val longest = notes.maxOfOrNull { it.note.duration } ?: 0.0
+
+    fun hands(time: Double): List<HandPose> = motions.mapNotNull { it.at(time) }
 
     /** Notes that sound or start between two times. */
     inline fun forEachBetween(from: Double, to: Double, action: (PlayedNote) -> Unit) {
@@ -76,17 +79,31 @@ private fun lookAhead(height: Dp) = (height / 120.dp).toDouble().coerceIn(1.2, 2
 private val WHITE = Color(0xFFF7F3EA)
 private val BLACK = Color(0xFF1A1C23)
 
+/** A key the player holds down. No hand means that the song does not want it here. */
+class Held(val hand: Hand?, val finger: Int)
+
+/** A key played freely. It rises from the keyboard like smoke. [to] is null while it is down. */
+class Trail(val pitch: Int, val hand: Hand?, val finger: Int, val from: Double, var to: Double?)
+
 /** Falling notes above a keyboard, with both hands on the keys. */
 @Composable
 fun Stage(
     scene: StageScene,
     time: () -> Double,
-    showHands: Boolean,
     onSeek: (Double) -> Unit,
     onPress: (Int) -> Unit,
     onLift: (Int) -> Unit,
     modifier: Modifier = Modifier,
-    fixedView: Pair<Double, Double>? = null,
+    /** Null leaves the hands out. */
+    hands: (() -> List<HandPose>)? = { scene.hands(time()) },
+    /** Keys the player holds down, by pitch. */
+    held: () -> Map<Int, Held> = { emptyMap() },
+    /** Keys the song waits for. */
+    wanted: () -> Set<Int> = { emptySet() },
+    trails: () -> List<Trail> = { emptyList() },
+    /** Left edge and width to show in millimetres, given the smallest good width. */
+    window: ((Double) -> Pair<Double, Double>)? = null,
+    bigKeys: Boolean = false,
 ) {
     val text = rememberTextMeasurer(cacheSize = 64)
     val touched = remember { mutableStateMapOf<Int, Int>() }
@@ -95,11 +112,16 @@ fun Stage(
         val widthPx = with(density) { maxWidth.toPx() }
         // Keys stay wide enough to read a finger number on them.
         val minWidth = (maxWidth / if (maxWidth < 500.dp) 19.dp else 28.dp).toDouble().coerceAtMost(52.0) * Keyboard.WHITE_WIDTH
-        fun view(t: Double) = fixedView ?: scene.camera.viewAt(t, minWidth)
+        fun view(t: Double) = window?.invoke(minWidth) ?: scene.camera.viewAt(t, minWidth)
 
-        val keyHeight = keyboardHeight(maxHeight, fixedView != null)
-        val handRoom = if (showHands) keyHeight * 0.5f else 0.dp
+        val limit = if (bigKeys) Dp.Infinity else maxWidth * (KEY_LENGTH / minWidth).toFloat()
+        val keyHeight = minOf(keyboardHeight(maxHeight, bigKeys), limit)
+        val handRoom = if (hands != null) keyHeight * 0.62f else 0.dp
         val top = maxHeight - keyHeight - handRoom
+
+        // Keys get shorter when more of them are in view, so that hands keep their shape.
+        val keyPx = with(density) { keyHeight.toPx() }
+        fun frontAt(view: Pair<Double, Double>) = if (bigKeys) keyPx else minOf(keyPx, (widthPx / view.second * KEY_LENGTH).toFloat())
 
         val ahead = lookAhead(top)
 
@@ -112,33 +134,52 @@ fun Stage(
                     seek(now() + dy / size.height * ahead)
                 }
             },
-        ) { drawFalling(scene, time(), ahead, view(time()), text) }
+        ) {
+            val t = time()
+            val v = view(t)
+            drawSky(t)
+            drawLanes(v)
+            drawFalling(scene, t, ahead, v, text)
+            drawRising(trails(), t, ahead, v)
+            drawSparks(scene, trails(), t, v)
+        }
 
         Canvas(Modifier.fillMaxWidth().height(keyHeight + handRoom).offset(y = top)) {
             val t = time()
             val v = view(t)
-            val keys = keyHeight.toPx()
-            drawKeyboard(scene, t, v, keys, touched, text)
-            if (showHands) {
-                val scale = size.width / v.second.toFloat()
-                for (motion in listOf(scene.left, scene.right)) {
-                    val hand = if (motion === scene.left) Hand.LEFT else Hand.RIGHT
-                    motion.at(t)?.let { drawHand(it, hand, v.first, scale, keys, text) }
-                }
+            drawKeyboard(scene, t, v, frontAt(v), touched, held(), wanted(), text)
+        }
+
+        if (hands != null) {
+            val poses by rememberUpdatedState(hands)
+            AndroidView(
+                ::HandsView, Modifier.fillMaxWidth().height(keyHeight + handRoom).offset(y = top),
+                // Runs again whenever the time it reads moves on.
+                update = { layer ->
+                    val v = view(time())
+                    val front = frontAt(v)
+                    layer.show(HandsFrame(v.first.toFloat(), (widthPx / v.second).toFloat(), front / KEY_LENGTH.toFloat(), front, poses().map(::shape)))
+                },
+            )
+            Canvas(Modifier.fillMaxWidth().height(keyHeight + handRoom).offset(y = top)) {
+                val v = view(time())
+                drawFingerNumbers(poses(), v, frontAt(v), text)
             }
         }
 
         val press by rememberUpdatedState(onPress)
         val lift by rememberUpdatedState(onLift)
         Box(
-            Modifier.fillMaxWidth().height(keyHeight).offset(y = top).pointerInput(fixedView, minWidth) {
+            Modifier.fillMaxWidth().height(keyHeight).offset(y = top).pointerInput(scene, minWidth, window != null, keyPx) {
                 awaitEachGesture {
                     val fingers = HashMap<PointerId, Int>()
                     do {
                         val event = awaitPointerEvent()
                         for (c in event.changes) {
-                            val inside = c.position.y >= 0 && c.position.y <= size.height
-                            val key = if (c.pressed && inside) keyAt(c.position, view(now()), widthPx, size.height.toFloat()) else null
+                            val v = view(now())
+                            val front = frontAt(v)
+                            val inside = c.position.y >= 0 && c.position.y <= front
+                            val key = if (c.pressed && inside) keyAt(c.position, v, widthPx, front) else null
                             val old = fingers[c.id]
                             if (key != old) {
                                 if (old != null) {
@@ -165,10 +206,23 @@ fun Stage(
     }
 }
 
+/** Packs a pose for the graphics chip. */
+private fun shape(pose: HandPose): HandsFrame.Shape {
+    val c = Palette.of(pose.hand)
+    return HandsFrame.Shape(
+        pose.hand, pose.bones(),
+        FloatArray(20) { if (it % 4 == 3) (if (pose.pressed[it / 4]) 1f else 0f) else pose.tips[it / 4 * 3 + it % 4].toFloat() },
+        floatArrayOf(c.red, c.green, c.blue),
+    )
+}
+
+/** Length of a white key in millimetres. */
+private const val KEY_LENGTH = 150.0
+
 private fun keyboardHeight(available: Dp, playing: Boolean): Dp =
     (available * if (playing) 0.62f else 0.3f).coerceIn(72.dp, if (playing) 260.dp else 170.dp)
 
-private const val BLACK_LENGTH = 0.62f
+private const val BLACK_LENGTH = 100f / 150f
 
 private fun keyAt(at: Offset, view: Pair<Double, Double>, width: Float, height: Float): Int? {
     val mm = view.first + at.x / width * view.second
@@ -184,13 +238,94 @@ private fun DrawScope.label(text: TextMeasurer, value: String, center: Offset, s
     drawText(laid, topLeft = Offset(center.x - laid.size.width / 2f, center.y - laid.size.height / 2f))
 }
 
+/** Any number between 0 and 1 that is always the same for the same input. */
+private fun chance(a: Int, b: Int): Float {
+    var h = a * 374_761_393 + b * 668_265_263
+    h = (h xor (h ushr 13)) * 1_274_126_177
+    return ((h xor (h ushr 16)) and 0xFFFF) / 65535f
+}
+
+/** A night sky that drifts slowly with the music. */
+private fun DrawScope.drawSky(time: Double) {
+    drawRect(Brush.verticalGradient(listOf(Color(0xFF07080D), Color(0xFF12131D))))
+    for (i in 0 until 70) {
+        val depth = 0.3f + 0.7f * chance(i, 3)
+        val y = (chance(i, 2) + time.toFloat() * 0.006f * depth) % 1f
+        val twinkle = 0.55f + 0.45f * Math.sin(time * (0.6 + chance(i, 4)) + i).toFloat()
+        drawCircle(Color.White.copy(alpha = 0.45f * depth * twinkle), 1.1.dp.toPx() * depth, Offset(chance(i, 1) * size.width, y * size.height))
+    }
+}
+
+/** Sparks where a finger strikes, and a glow along the keys that sound. */
+private fun DrawScope.drawSparks(scene: StageScene, trails: List<Trail>, time: Double, view: Pair<Double, Double>) {
+    val scale = size.width / view.second.toFloat()
+    fun strike(pitch: Int, hand: Hand?, from: Double, down: Boolean) {
+        val age = (time - from).toFloat()
+        val x = ((Keyboard.x(pitch) - view.first) * scale).toFloat()
+        val color = Palette.of(hand)
+        val wide = Keyboard.WHITE_WIDTH.toFloat() * scale
+        if (down) {
+            val glow = wide * (1.5f + 0.7f * maxOf(0f, 1 - age * 4))
+            val at = Offset(x, size.height)
+            drawCircle(Brush.radialGradient(listOf(color.copy(alpha = 0.55f), Color.Transparent), at, glow), glow, at)
+        }
+        if (age < 0 || age > SPARK) return
+        val seed = pitch * 131 + (from * 100).toInt()
+        for (i in 0 until 9) {
+            val life = SPARK * (0.5f + 0.5f * chance(seed, i))
+            if (age > life) continue
+            val side = (chance(seed, i + 20) - 0.5f) * wide * 5
+            val up = wide * (2f + 5f * chance(seed, i + 40))
+            val at = Offset(x + side * age, size.height - up * age + up * age * age * 0.6f)
+            drawCircle(lerp(color, Color.White, 0.5f).copy(alpha = 1 - age / life), 1.7.dp.toPx() * (1 - 0.5f * age / life), at)
+        }
+    }
+    scene.forEachBetween(time - SPARK, time) { strike(it.note.pitch, it.hand, it.note.start, it.releaseAt > time) }
+    for (t in trails) if (t.to == null || time - t.from < SPARK) strike(t.pitch, t.hand, t.from, t.to == null)
+    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Palette.Ivory.copy(alpha = 0.35f)), size.height - 3.dp.toPx(), size.height), Offset(0f, size.height - 3.dp.toPx()))
+}
+
+private const val SPARK = 0.7f
+
+private fun DrawScope.drawRising(trails: List<Trail>, time: Double, ahead: Double, view: Pair<Double, Double>) {
+    val scale = size.width / view.second.toFloat()
+    val perSecond = size.height / ahead.toFloat()
+    for (t in trails) {
+        val bottom = size.height - ((time - (t.to ?: time)) * perSecond).toFloat()
+        val top = size.height - ((time - t.from) * perSecond).toFloat()
+        if (bottom < 0) continue
+        val width = (if (Keyboard.isBlack(t.pitch)) Keyboard.BLACK_WIDTH else Keyboard.WHITE_WIDTH - 1.5).toFloat() * scale
+        val height = maxOf(bottom - top, 4.dp.toPx())
+        drawRoundRect(
+            Palette.of(t.hand), Offset(((Keyboard.x(t.pitch) - view.first) * scale).toFloat() - width / 2, bottom - height), Size(width, height),
+            CornerRadius(minOf(width * 0.3f, 8.dp.toPx())),
+        )
+    }
+}
+
+private fun DrawScope.drawFingerNumbers(hands: List<HandPose>, view: Pair<Double, Double>, front: Float, text: TextMeasurer) {
+    val scale = size.width / view.second.toFloat()
+    val deep = front / KEY_LENGTH.toFloat()
+    val radius = (8.5f * scale).coerceIn(7.dp.toPx(), 12.dp.toPx())
+    for (hand in hands) for (f in 0..4) if (hand.pressed[f]) {
+        // Just past the fingertip, where the hand does not cover it.
+        val at = Offset(((hand.x(f) - view.first) * scale).toFloat(), maxOf(radius, front - hand.y(f).toFloat() * deep - 15 * deep - radius))
+        drawCircle(Color(0xCC101218), radius, at)
+        label(text, "${f + 1}", at, radius * 1.35f, lerp(Palette.of(hand.hand), Color.White, 0.35f))
+    }
+}
+
+private fun DrawScope.drawLanes(view: Pair<Double, Double>) {
+    val scale = size.width / view.second.toFloat()
+    for (p in Keyboard.LOWEST..Keyboard.HIGHEST) if (p % 12 == 0 || p % 12 == 5) {
+        val x = ((Keyboard.x(p) - Keyboard.WHITE_WIDTH / 2 - view.first) * scale).toFloat()
+        drawLine(Palette.Line.copy(alpha = if (p % 12 == 0) 0.5f else 0.22f), Offset(x, 0f), Offset(x, size.height), 1f)
+    }
+}
+
 private fun DrawScope.drawFalling(scene: StageScene, time: Double, ahead: Double, view: Pair<Double, Double>, text: TextMeasurer) {
     val scale = size.width / view.second.toFloat()
     fun px(mm: Double) = ((mm - view.first) * scale).toFloat()
-    for (p in Keyboard.LOWEST..Keyboard.HIGHEST) if (p % 12 == 0 || p % 12 == 5) {
-        val x = px(Keyboard.x(p) - Keyboard.WHITE_WIDTH / 2)
-        drawLine(Palette.Line.copy(alpha = if (p % 12 == 0) 0.7f else 0.3f), Offset(x, 0f), Offset(x, size.height), 1f)
-    }
     val perSecond = size.height / ahead.toFloat()
     // White-key notes first, so the narrow black-key ones stay on top.
     for (black in listOf(false, true)) scene.forEachBetween(time, time + ahead) { n ->
@@ -211,11 +346,22 @@ private fun DrawScope.drawFalling(scene: StageScene, time: Double, ahead: Double
     }
 }
 
-private fun DrawScope.drawKeyboard(scene: StageScene, time: Double, view: Pair<Double, Double>, height: Float, touched: Map<Int, Int>, text: TextMeasurer) {
+/** The colour of the hand that has to play a key next. */
+private fun hint(scene: StageScene, pitch: Int, time: Double): Color {
+    scene.forEachBetween(time, time + 0.5) { if (it.note.pitch == pitch && it.note.start > time) return Palette.of(it.hand) }
+    return Palette.Ivory
+}
+
+private fun DrawScope.drawKeyboard(
+    scene: StageScene, time: Double, view: Pair<Double, Double>, height: Float, touched: Map<Int, Int>,
+    held: Map<Int, Held>, wanted: Set<Int>, text: TextMeasurer,
+) {
     val scale = size.width / view.second.toFloat()
     val pressed = HashMap<Int, Color>()
     scene.forEachBetween(time, time) { if (it.note.start <= time && it.releaseAt > time) pressed[it.note.pitch] = Palette.of(it.hand) }
-    for (p in touched.keys) pressed[p] = Palette.Ivory.copy(red = 0.75f)
+    for (p in wanted) if (p !in pressed) pressed[p] = lerp(if (Keyboard.isBlack(p)) BLACK else WHITE, hint(scene, p, time), 0.5f)
+    for (p in touched.keys) if (p !in held) pressed[p] = Palette.Ivory.copy(red = 0.75f)
+    for ((p, h) in held) pressed[p] = Palette.of(h.hand)
 
     drawRect(Color.Black, size = Size(size.width, height))
     for (black in listOf(false, true)) for (p in Keyboard.LOWEST..Keyboard.HIGHEST) {
@@ -242,65 +388,4 @@ private fun DrawScope.drawKeyboard(scene: StageScene, time: Double, view: Pair<D
         }
     }
     drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.45f), Color.Transparent), endY = height * 0.12f), size = Size(size.width, height * 0.12f))
-}
-
-/** A gloved hand seen from above. All lengths are millimetres until they meet [scale]. */
-private fun DrawScope.drawHand(pose: HandPose, hand: Hand, viewLeft: Double, scale: Float, keys: Float, text: TextMeasurer) {
-    val side = if (hand == Hand.RIGHT) 1f else -1f
-    fun px(mm: Double) = ((mm - viewLeft) * scale).toFloat()
-    // Depth is squeezed the same way the drawn keys are.
-    val deep = keys / 150f
-    val centre = px(pose.palm)
-    val color = Palette.of(hand)
-    val glove = lerp(color, Color.White, 0.62f)
-    val shade = lerp(color, Color.Black, 0.45f)
-    val outline = Stroke(1.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round)
-    val thick = 15.5f * scale
-
-    val knuckleY = keys + 6 * deep
-    val knuckles = arrayOf(
-        Offset(centre - 34 * scale * side, keys + 50 * deep),
-        Offset(centre - 27 * scale * side, knuckleY + 4 * deep),
-        Offset(centre - 8.5f * scale * side, knuckleY - 2 * deep),
-        Offset(centre + 10 * scale * side, knuckleY + 1 * deep),
-        Offset(centre + 27 * scale * side, knuckleY + 11 * deep),
-    )
-
-    fun finger(f: Int) {
-        val down = pose.pressed[f]
-        val rest = if (f == 0) 0.86f else floatArrayOf(0f, 0.72f, 0.66f, 0.7f, 0.8f)[f]
-        val reach = rest + ((if (f == 0) 0.56f else 0.44f) - rest) * pose.onBlack[f].toFloat()
-        val tip = Offset(px(pose.tips[f]), keys * reach + if (down) 0f else -3 * deep)
-        val from = knuckles[f]
-        val width = thick * floatArrayOf(1.12f, 1f, 1.03f, 0.98f, 0.86f)[f]
-        val bend = Offset((from.x * 0.42f + tip.x * 0.58f) + (if (f == 0) -5 * scale * side else 0f), from.y * 0.46f + tip.y * 0.54f)
-        val line = Path().apply {
-            moveTo(from.x, from.y)
-            quadraticTo(bend.x, bend.y, tip.x, tip.y)
-        }
-        drawPath(line, shade, style = Stroke(width + outline.width * 2, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        drawPath(line, if (down) color else glove, style = Stroke(width, cap = StrokeCap.Round, join = StrokeJoin.Round))
-        val badge = maxOf(width * 0.95f, 9.dp.toPx())
-        label(text, "${f + 1}", tip, minOf(badge, 17.dp.toPx()), if (down) Palette.Ink else shade)
-    }
-
-    finger(0)
-    for (f in 4 downTo 1) finger(f)
-
-    val bottom = keys + 130 * deep
-    fun at(x: Float, y: Float) = Offset(centre + x * scale * side, keys + y * deep)
-    val palm = Path().apply {
-        val a = at(-37f, 14f)
-        moveTo(a.x, a.y)
-        at(-20f, -3f).let { b -> at(-6f, -1f).let { c -> quadraticTo(b.x, b.y, c.x, c.y) } }
-        at(22f, 1f).let { b -> at(36f, 16f).let { c -> quadraticTo(b.x, b.y, c.x, c.y) } }
-        at(43f, 40f).let { b -> at(34f, 78f).let { c -> quadraticTo(b.x, b.y, c.x, c.y) } }
-        lineTo(at(26f, 0f).x, bottom)
-        lineTo(at(-24f, 0f).x, bottom)
-        at(-28f, 86f).let { b -> at(-42f, 56f).let { c -> quadraticTo(b.x, b.y, c.x, c.y) } }
-        at(-45f, 30f).let { b -> quadraticTo(b.x, b.y, a.x, a.y) }
-        close()
-    }
-    drawPath(palm, glove)
-    drawPath(palm, shade, style = outline)
 }

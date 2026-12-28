@@ -1,6 +1,6 @@
 package com.manello.core
 
-/** Songs that come with the app. All of the music is in the public domain. */
+/** Songs written out in code. They are in the public domain or made for this app. */
 object Demos {
     class Demo(val id: String, val title: String, val composer: String, val song: () -> Song)
 
@@ -8,6 +8,7 @@ object Demos {
         Demo("ode", "Ode to Joy", "Beethoven, easy") { odeToJoy() },
         Demo("elise", "Für Elise, opening", "Beethoven") { furElise() },
         Demo("prelude", "Prelude in C major", "Bach") { prelude() },
+        Demo("carousel", "Midnight Carousel", "Dark waltz, made for Manello") { carousel() },
         Demo("threehands", "Three Hands Needed", "Made to be impossible") { threeHands() },
     )
 
@@ -48,6 +49,35 @@ object Demos {
             )
             return Song(title, sorted, tracks, measures, TempoMap(listOf(0.0 to 60 / bpm)))
         }
+    }
+
+    /** An original waltz in the mood of old French street music. */
+    private fun carousel(): Song {
+        val chords = mapOf(
+            "Dm" to "D3 F3+A3 F3+A3", "Bb" to "Bb2 F3+Bb3 F3+Bb3", "Gm" to "G2 D3+Bb3 D3+Bb3", "A" to "A2 G3+C#4 G3+C#4",
+            "F" to "F2 C3+A3 C3+A3", "C" to "C3 E3+G3 E3+G3", "Eo" to "E3 G3+Bb3 G3+Bb3",
+        )
+        val verse = "Dm Dm Bb Bb Gm Gm A A Dm F Bb Gm Eo A Dm Dm"
+        val bridge = "F C Gm Dm Bb F Eo A F C Gm Dm Gm Dm A Dm"
+        val left = "$verse $bridge $verse".split(' ').dropLast(1).joinToString(" ") { chords.getValue(it) }
+        return Writer("Midnight Carousel", 176.0, 3, 4)
+            .part(
+                Hand.RIGHT, 92,
+                """A4/1 D5/0.5 E5 F5/1  E5/0.5 F5 E5/1 D5  D5/1.5 C#5/0.5 D5/1  F5/2 D5/1
+                   Bb4/1 D5/0.5 E5 G5/1  F5/0.5 G5 F5/1 E5  E5/1.5 D5/0.5 C#5/1  A4/3
+                   A4/1 D5/0.5 E5 F5/1  A5/2 G5/1  F5/0.5 E5 F5/1 D5  Bb5/2 A5/1
+                   G5/0.5 F5 E5/1 Bb4  A4/0.5 C#5 E5/1 G5  F5/1 E5/0.5 C#5 D5/1  D5/2 -/1
+                   C5/1 F5 A5  G5/1.5 F5/0.5 E5/1  Bb4/1 D5 G5  F5/1.5 E5/0.5 D5/1
+                   D5/0.5 F5 Bb5/1 A5  A5/0.5 G5 F5/1 C5  E5/0.5 F5 G5/1 Bb5  A5/1 G#5/0.5 A5 C#5/1
+                   C5/1 F5 A5  G5/1.5 F5/0.5 E5/1  Bb4/1 D5 G5  F5/1.5 E5/0.5 D5/1
+                   G5/0.5 A5 Bb5/1 G5  F5/0.5 G5 A5/1 D5  E5/0.5 D5 C#5/1 E5  D5/3
+                   A4/0.5 C#5 D5 E5 F5 A5  G5 F5 E5 F5 E5 D5  D5 C#5 D5 F5 Bb5 A5  F5 E5 F5 D5 Bb4 D5
+                   Bb4 D5 G5 A5 Bb5 G5  F5 E5 F5 G5 F5 E5  C#5 D5 E5 G5 F5 E5  A5/2 A4/1
+                   A4/0.5 C#5 D5 E5 F5 A5  A5 G5 F5 G5 A5 C6  Bb5 A5 F5 E5 F5 D5  Bb5 A5 G5 F5 G5 D5
+                   G5 F5 E5 D5 C5 Bb4  A4 C#5 E5 G5 Bb5 A5  F5 E5 D5 C#5 D5 A4  D4+A4+D5/3""",
+            )
+            .part(Hand.LEFT, 64, "$left D2+D3/3".replaceFirst("D3 ", "D3/1 "))
+            .song()
     }
 
     private fun odeToJoy() = Writer("Ode to Joy", 108.0, 4, 4)

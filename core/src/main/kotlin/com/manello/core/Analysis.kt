@@ -25,6 +25,8 @@ class Analysis(
     val fingering: Fingering,
     val difficulty: Difficulty,
     val handSize: HandSize,
+    /** What to keep to get this answer again quickly. */
+    val plan: Plan,
     /** Set for [Verdict.NEEDS_BIGGER_HANDS]. */
     val neededSize: HandSize? = null,
     /** For [Verdict.NOT_POSSIBLE]: the fastest speed, as a percentage, at which it does work. */
@@ -38,12 +40,54 @@ class Analysis(
     val unplayable get() = fingering.notes.count { it.hand == null }
 }
 
+/**
+ * The decisions behind an [Analysis]: where ornaments were given time, which chords were rolled,
+ * and the finger for every note (11 to 15 for the right hand, 21 to 25 for the left).
+ */
+class Plan(val eased: List<Double>, val rolled: List<Double>, val fingers: IntArray) {
+    fun encode() = listOf(eased.joinToString(" "), rolled.joinToString(" "), fingers.joinToString("") { if (it == 0) "-" else CODES[it].toString() }).joinToString("\n")
+
+    companion object {
+        private val CODES = (11..15).associateWith { "abcde"[it - 11] } + (21..25).associateWith { "ABCDE"[it - 21] }
+        private val BACK = CODES.entries.associate { it.value to it.key }
+
+        fun decode(text: String): Plan? {
+            val lines = text.trimEnd('\n').split('\n')
+            if (lines.size != 3) return null
+            fun times(line: String) = line.split(' ').mapNotNull { it.toDoubleOrNull() }
+            return Plan(times(lines[0]), times(lines[1]), IntArray(lines[2].length) { BACK[lines[2][it]] ?: 0 })
+        }
+    }
+}
+
 /** Works out the fingering and gives an honest answer on whether the song can be played. */
 object Analyzer {
-    fun analyze(written: Song, size: HandSize, isCancelled: () -> Boolean = { false }): Analysis {
+    /**
+     * With [known] from an earlier [Analysis.plan] of the same song and hand this is quick. The
+     * old answer is still checked in full, and thrown away if it does not hold.
+     */
+    fun analyze(written: Song, size: HandSize, known: Plan? = null, isCancelled: () -> Boolean = { false }): Analysis {
+        if (known != null) replay(written, size, known, isCancelled)?.let { return it }
         var song = written
         var fingering = finger(song, size, 1.0, false, isCancelled)
+
+        // Files write ornaments as next to nothing. Pianists give them the time they need.
+        var eased = emptyList<Double>()
+        val hurried = fingering.problems.filter { it.kind == ProblemKind.TOO_FAST || it.kind == ProblemKind.TOO_FAR }.map { it.time }
+        if (hurried.isNotEmpty()) {
+            val attempt = song.withEasedOrnaments(hurried)
+            if (attempt !== song) {
+                val second = finger(attempt, size, 1.0, false, isCancelled)
+                if (second.problems.size < fingering.problems.size) {
+                    song = attempt
+                    fingering = second
+                    eased = hurried
+                }
+            }
+        }
+
         var rolled = emptyList<Double>()
+        var tried = emptyList<Double>()
         val wide = fingering.problems.filter { it.kind == ProblemKind.TOO_WIDE }.map { it.time }
         if (wide.isNotEmpty()) {
             // Pianists roll chords they can't span. Keep the roll only where it solves something.
@@ -52,9 +96,24 @@ object Analyzer {
             if (second.problems.size < fingering.problems.size) {
                 song = attempt
                 fingering = second
+                tried = wide
                 rolled = wide.filter { t -> second.problems.none { Math.abs(it.time - t) < ROLL_LENGTH } }
             }
         }
+        return judge(song, size, fingering, rolled, Plan(eased, tried, fingering.codes()), isCancelled)
+    }
+
+    private fun Fingering.codes() = IntArray(notes.size) { i -> notes[i].let { if (it.hand == null) 0 else it.finger + if (it.hand == Hand.RIGHT) 10 else 20 } }
+
+    private fun replay(written: Song, size: HandSize, plan: Plan, isCancelled: () -> Boolean): Analysis? {
+        val song = written.withEasedOrnaments(plan.eased).withRolls(plan.rolled, size)
+        if (plan.fingers.size != song.notes.size || plan.fingers.any { it == 0 }) return null
+        val fingering = FingeringSolver(song, size, isCancelled = isCancelled, decided = plan.fingers).solve()
+        if (fingering.problems.isNotEmpty() || Referee.check(song, fingering, size, 1.0).isNotEmpty()) return null
+        return judge(song, size, fingering, plan.rolled, plan, isCancelled)
+    }
+
+    private fun judge(song: Song, size: HandSize, fingering: Fingering, rolled: List<Double>, plan: Plan, isCancelled: () -> Boolean): Analysis {
         val difficulty = difficulty(song, fingering)
         if (fingering.problems.isEmpty()) {
             val verdict = when {
@@ -62,22 +121,67 @@ object Analyzer {
                 fingering.pedalNotes > 0 -> Verdict.POSSIBLE_WITH_PEDAL
                 else -> Verdict.POSSIBLE
             }
-            return Analysis(verdict, song, fingering, difficulty, size, rolledChords = rolled)
+            return Analysis(verdict, song, fingering, difficulty, size, plan, rolledChords = rolled)
         }
         // Smallest hand first: the verdict names the least that is needed.
         val hopeless = fingering.problems.size > 60
         for (bigger in HandSize.entries.filter { it.span > size.span && !hopeless }) {
             if (works(song, bigger, 1.0, isCancelled)) {
-                return Analysis(Verdict.NEEDS_BIGGER_HANDS, song, fingering, difficulty, size, neededSize = bigger, rolledChords = rolled)
+                return Analysis(Verdict.NEEDS_BIGGER_HANDS, song, fingering, difficulty, size, plan, neededSize = bigger, rolledChords = rolled)
             }
         }
         val onlyTiming = !hopeless && fingering.problems.none { it.kind == ProblemKind.TOO_WIDE || it.kind == ProblemKind.TOO_MANY_NOTES }
         val speed = if (onlyTiming) fastestSpeed { works(song, size, it / 100.0, isCancelled) } else null
-        return Analysis(Verdict.NOT_POSSIBLE, song, fingering, difficulty, size, worksAtSpeed = speed, rolledChords = rolled)
+        return Analysis(Verdict.NOT_POSSIBLE, song, fingering, difficulty, size, plan, worksAtSpeed = speed, rolledChords = rolled)
     }
 
     private fun fastestSpeed(works: (Int) -> Boolean): Int? =
         if (works(50)) intArrayOf(90, 75, 60).firstOrNull(works) ?: 50 else if (works(25)) 25 else null
+
+    /**
+     * Spreads up to four very short notes that lead into a longer one, near each of [times]. The
+     * longer note stays on its beat, and the ornament takes its time from the note before.
+     */
+    private fun Song.withEasedOrnaments(times: List<Double>): Song {
+        if (times.isEmpty()) return this
+        val moved = HashMap<Note, Note>()
+        for (hand in listOf(Hand.RIGHT, Hand.LEFT, null)) {
+            val part = notes.filter { it.writtenFor == hand }
+            val onsets = part.map { it.start }.distinct()
+            for (t in times) {
+                // The chain of quick onsets around the problem.
+                val at = onsets.indices.minByOrNull { Math.abs(onsets[it] - t) } ?: continue
+                if (Math.abs(onsets[at] - t) > ORNAMENT) continue
+                var last = at
+                while (last + 1 < onsets.size && onsets[last + 1] - onsets[last] < ORNAMENT) last++
+                var first = at
+                while (first > 0 && onsets[first] - onsets[first - 1] < ORNAMENT) first--
+                val count = last - first
+                if (count !in 1..4) continue
+                val before = if (first > 0) onsets[first - 1] else onsets[first] - 1.0
+                val main = onsets[last]
+                fun pitches(k: Int) = part.filter { it.start == onsets[k] }.map { Keyboard.x(it.pitch) }
+                // A hand that has to jump out of the ornament needs longer.
+                val far = (first until last).maxOf { k -> pitches(k).minOf { a -> pitches(k + 1).minOf { b -> Math.abs(a - b) } } }
+                val step = minOf(0.08 + maxOf(0.0, far - 120) / 2600, (main - before) / (count + 1))
+                for (n in part) {
+                    val k = onsets.indexOf(n.start)
+                    if (k in first until last && n !in moved) {
+                        val start = minOf(n.start, main - (last - k) * step)
+                        moved[n] = n.copy(start = start, end = if (n.end > main + 0.02) n.end else start + step)
+                    } else if (n.start < onsets[first] && n.end > main - count * step && n.end <= main + 0.02 && n !in moved) {
+                        // The note before gives way.
+                        moved[n] = n.copy(end = maxOf(n.start + 0.03, main - count * step))
+                    }
+                }
+            }
+        }
+        if (moved.isEmpty()) return this
+        return Song(title, notes.map { moved[it] ?: it }.sortedWith(noteOrder), tracks, measures, tempo)
+    }
+
+    /** Written notes closer together than this are an ornament when a longer note follows. */
+    private const val ORNAMENT = 0.07
 
     /** Staggers the chords that start at [times], lowest key first. */
     private fun Song.withRolls(times: List<Double>, size: HandSize): Song {

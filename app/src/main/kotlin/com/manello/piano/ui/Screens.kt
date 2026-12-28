@@ -39,6 +39,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Surface
@@ -49,6 +50,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -60,6 +62,7 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.manello.core.Analysis
 import com.manello.core.Hand
+import com.manello.core.HandPose
 import com.manello.core.HandSize
 import com.manello.core.Keyboard
 import com.manello.core.Score
@@ -87,6 +90,20 @@ interface Transport {
     fun mute(hands: Set<Hand>)
     fun press(pitch: Int)
     fun lift(pitch: Int)
+
+    /** Name of the connected piano, or null. */
+    val piano: String? get() = null
+
+    /** The song waits for the player instead of running by itself. */
+    val isFollowing: Boolean get() = false
+    fun follow(on: Boolean) = Unit
+
+    /** Keys the player holds down, and keys the song waits for. */
+    val held: Map<Int, Held> get() = emptyMap()
+    val wanted: Set<Int> get() = emptySet()
+
+    /** Null shows the hands of the song. */
+    fun hands(): List<HandPose>? = null
 }
 
 // ---- Verdict wording ------------------------------------------------------------------------------
@@ -138,7 +155,7 @@ fun clock(second: Double): String {
 @Composable
 fun HomeScreen(
     yours: List<SongRow>,
-    demos: List<SongRow>,
+    sections: List<Pair<String, List<SongRow>>>,
     onOpenFile: () -> Unit,
     onFreePlay: () -> Unit,
     onOpen: (String) -> Unit,
@@ -146,6 +163,8 @@ fun HomeScreen(
     onAbout: () -> Unit,
 ) {
     var deleting by remember { mutableStateOf<SongRow?>(null) }
+    var search by rememberSaveable { mutableStateOf("") }
+    fun List<SongRow>.found() = filter { s -> plain(search).split(' ').all { it in plain("${s.title} ${s.subtitle}") } }
     Box(Modifier.fillMaxSize().background(Palette.Stage), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
             Modifier.widthIn(max = 640.dp).fillMaxSize(),
@@ -173,12 +192,28 @@ fun HomeScreen(
                     )
                 }
             }
-            if (yours.isNotEmpty()) {
-                item { SectionTitle("Your songs") }
-                items(yours, key = { it.id }) { SongLine(it, onOpen) { deleting = it } }
+            item {
+                OutlinedTextField(
+                    search, { search = it }, Modifier.fillMaxWidth().padding(horizontal = 20.dp, vertical = 4.dp),
+                    placeholder = { Text("Search songs or composers") }, singleLine = true, shape = RoundedCornerShape(14.dp),
+                )
             }
-            item { SectionTitle("Songs to start with") }
-            items(demos, key = { it.id }) { SongLine(it, onOpen, null) }
+            val mine = yours.found()
+            val shown = sections.map { (name, songs) -> name to songs.found() }.filter { it.second.isNotEmpty() }
+            if (mine.isNotEmpty()) {
+                item { SectionTitle("Your songs") }
+                items(mine, key = { "yours ${it.id}" }) { SongLine(it, onOpen) { deleting = it } }
+            }
+            for ((name, songs) in shown) {
+                item(key = name) { SectionTitle(name) }
+                items(songs, key = { it.id }) { SongLine(it, onOpen, null) }
+            }
+            if (mine.isEmpty() && shown.isEmpty()) item {
+                Text(
+                    "No song with that name here. You can open a MIDI or sheet music file of it above.",
+                    Modifier.padding(horizontal = 20.dp, vertical = 16.dp), color = Palette.Muted,
+                )
+            }
             item {
                 TextButton(onAbout, Modifier.padding(horizontal = 8.dp, vertical = 12.dp)) { Text("About and credits", color = Palette.Muted) }
             }
@@ -200,6 +235,9 @@ fun HomeScreen(
         )
     }
 }
+
+/** Without capitals and accents, so that "fur elise" finds "Für Elise". */
+private fun plain(text: String) = java.text.Normalizer.normalize(text.trim().lowercase(), java.text.Normalizer.Form.NFD).filter { it.code < 0x300 || it.code > 0x36F }
 
 @Composable
 private fun SectionTitle(text: String) = Text(
@@ -300,6 +338,7 @@ fun SongScreen(
                     song.title, Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = Palette.Ivory,
                     maxLines = 1, overflow = TextOverflow.Ellipsis,
                 )
+                transport.piano?.let { PianoBadge(it, compact = true) }
                 VerdictChip(analysis) { details = true }
                 Spacer(Modifier.width(8.dp))
             }
@@ -319,8 +358,10 @@ fun SongScreen(
                     }
                     if (view != View.SHEET) {
                         Stage(
-                            song.scene, { transport.time }, showHands = true, transport::seek, transport::press, transport::lift,
+                            song.scene, { transport.time }, transport::seek, transport::press, transport::lift,
                             Modifier.weight(1f).fillMaxWidth(),
+                            hands = { transport.hands() ?: song.scene.hands(transport.time) },
+                            held = { transport.held }, wanted = { transport.wanted },
                         )
                     }
                 }
@@ -396,6 +437,7 @@ private fun Chips(song: LoadedSong, transport: Transport, view: View, onView: (V
             Text("$percent%", style = MaterialTheme.typography.labelLarge, color = Palette.Ivory)
             IconButton({ transport.changeSpeed((percent + 10).coerceAtMost(200) / 100.0) }) { Icon(Icons.Next, "Faster", tint = Palette.Ivory) }
         }
+        FilterChip(transport.isFollowing, { transport.follow(!transport.isFollowing) }, { Text("Wait for me") })
         for (v in View.entries) FilterChip(view == v, { onView(v) }, { Text(v.label) })
         // The hand you practise goes silent, so you play it and the app plays the other one.
         for (hand in listOf(Hand.LEFT, Hand.RIGHT)) {
@@ -474,25 +516,62 @@ private fun Spot(where: String, what: String, transport: Transport, time: Double
 
 // ---- Free play ------------------------------------------------------------------------------------
 
+/** Says which piano is connected. */
 @Composable
-fun FreePlayScreen(onPress: (Int) -> Unit, onLift: (Int) -> Unit, onBack: () -> Unit) {
+private fun PianoBadge(name: String, compact: Boolean = false) = Row(
+    Modifier.padding(horizontal = 8.dp).widthIn(max = if (compact) 110.dp else 200.dp), verticalAlignment = Alignment.CenterVertically,
+) {
+    Box(Modifier.size(8.dp).background(Palette.Right, CircleShape))
+    Spacer(Modifier.width(6.dp))
+    Text(name, style = MaterialTheme.typography.labelMedium, color = Palette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
+}
+
+/** What the free play screen shows while keys go up and down. */
+interface FreePlay {
+    val time: Double
+    val piano: String?
+    val held: Map<Int, Held>
+    val trails: List<Trail>
+    fun hands(): List<HandPose>
+    fun window(smallest: Double): Pair<Double, Double>
+    fun press(pitch: Int)
+    fun lift(pitch: Int)
+}
+
+@Composable
+fun FreePlayScreen(play: FreePlay, onBack: () -> Unit) {
     val empty = remember { StageScene(emptyList(), 1.0) }
     BoxWithConstraints(Modifier.fillMaxSize().background(Palette.Stage).windowInsetsPadding(WindowInsets.safeDrawing)) {
         val whites = (maxWidth / 48.dp).toInt().coerceIn(7, 22)
         var octave by remember { mutableIntStateOf(3) }
         // C1 is the third white key of the piano.
         val first = (2 + (octave - 1) * 7).coerceIn(0, 52 - whites)
+        val piano = play.piano
         Column(Modifier.fillMaxSize()) {
             Row(Modifier.fillMaxWidth().height(56.dp), verticalAlignment = Alignment.CenterVertically) {
                 IconButton(onBack) { Icon(Icons.Back, "Back to songs", tint = Palette.Ivory) }
                 Text("Play the piano", Modifier.weight(1f), style = MaterialTheme.typography.titleMedium, color = Palette.Ivory)
-                IconButton({ octave-- }, enabled = octave > 1) { Icon(Icons.Previous, "Lower keys", tint = Palette.Ivory) }
-                Text("C$octave", color = Palette.Muted)
-                IconButton({ octave++ }, enabled = octave < 7) { Icon(Icons.Next, "Higher keys", tint = Palette.Ivory) }
+                if (piano != null) {
+                    PianoBadge(piano)
+                } else {
+                    IconButton({ octave-- }, enabled = octave > 1) { Icon(Icons.Previous, "Lower keys", tint = Palette.Ivory) }
+                    Text("C$octave", color = Palette.Muted)
+                    IconButton({ octave++ }, enabled = octave < 7) { Icon(Icons.Next, "Higher keys", tint = Palette.Ivory) }
+                }
+            }
+            if (piano == null) {
+                Text(
+                    "Plug in a piano with a USB cable and the hands will play along with you.",
+                    Modifier.padding(horizontal = 20.dp, vertical = 4.dp), style = MaterialTheme.typography.bodyMedium, color = Palette.Muted,
+                )
             }
             Stage(
-                empty, { 0.0 }, showHands = false, {}, onPress, onLift, Modifier.weight(1f).fillMaxWidth(),
-                fixedView = first * Keyboard.WHITE_WIDTH to whites * Keyboard.WHITE_WIDTH,
+                empty, { play.time }, {}, play::press, play::lift, Modifier.weight(1f).fillMaxWidth(),
+                // Your own fingers are on the glass when no piano is connected.
+                hands = if (piano != null) play::hands else null,
+                held = { play.held }, trails = { play.trails },
+                window = if (piano != null) play::window else { _ -> first * Keyboard.WHITE_WIDTH to whites * Keyboard.WHITE_WIDTH },
+                bigKeys = piano == null,
             )
         }
     }

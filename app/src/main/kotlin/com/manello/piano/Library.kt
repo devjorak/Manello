@@ -4,6 +4,7 @@ import android.content.Context
 import android.net.Uri
 import android.provider.OpenableColumns
 import com.manello.core.HandSize
+import com.manello.core.Plan
 import com.manello.core.SongFormatException
 import org.json.JSONArray
 import org.json.JSONObject
@@ -46,6 +47,21 @@ class Library(private val context: Context) {
     }
 
     fun bytes(entry: Entry): ByteArray = File(folder, entry.id).readBytes()
+
+    /** Fingerings that were worked out before. A new version of the app may know better, so it starts over. */
+    private fun planFile(id: String, size: HandSize): File {
+        val version = context.packageManager.getPackageInfo(context.packageName, 0).lastUpdateTime
+        return File(context.cacheDir, "plans/$version/$id-$size")
+    }
+
+    fun plan(id: String, size: HandSize): Plan? = planFile(id, size).takeIf { it.exists() }?.let { Plan.decode(it.readText()) }
+
+    fun keep(id: String, size: HandSize, plan: Plan) {
+        val file = planFile(id, size)
+        file.parentFile!!.parentFile!!.listFiles()?.forEach { if (it != file.parentFile) it.deleteRecursively() }
+        file.parentFile!!.mkdirs()
+        file.writeText(plan.encode())
+    }
 
     private fun save(entries: List<Entry>) {
         val all = JSONArray()

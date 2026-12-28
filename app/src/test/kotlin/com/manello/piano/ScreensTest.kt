@@ -13,6 +13,7 @@ import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performScrollTo
+import androidx.compose.ui.test.performTextInput
 import androidx.compose.ui.text.font.Font
 import androidx.compose.ui.text.font.FontFamily
 import androidx.test.core.app.ApplicationProvider
@@ -21,13 +22,17 @@ import com.manello.core.Demos
 import com.manello.core.Engraver
 import com.manello.core.Hand
 import com.manello.core.HandSize
+import com.manello.core.LiveHands
+import com.manello.piano.ui.FreePlay
 import com.manello.piano.ui.FreePlayScreen
+import com.manello.piano.ui.Held
 import com.manello.piano.ui.HomeScreen
 import com.manello.piano.ui.LoadedSong
 import com.manello.piano.ui.ManelloTheme
 import com.manello.piano.ui.SongRow
 import com.manello.piano.ui.SongScreen
 import com.manello.piano.ui.StageScene
+import com.manello.piano.ui.Trail
 import com.manello.piano.ui.Transport
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
@@ -101,12 +106,16 @@ class ScreensTest {
         compose.setContent {
             ManelloTheme {
                 HomeScreen(
-                    listOf(SongRow("1", "Moonlight Sonata", "moonlight.mid", true)), Demos.all.map { SongRow(it.id, it.title, it.composer, false) },
+                    listOf(SongRow("1", "Moonlight Sonata", "moonlight.mid", true)), Songs(ApplicationProvider.getApplicationContext<android.content.Context>().assets).sections,
                     {}, {}, {}, {}, {},
                 )
             }
         }
         save("home")
+        compose.onNodeWithText("Search songs or composers").performTextInput("fur eli")
+        compose.onNodeWithText("Für Elise").performScrollTo().assertExists()
+        compose.onNodeWithText("Clair de lune").assertDoesNotExist()
+        save("home-search")
     }
 
     @Test fun `song in portrait`() {
@@ -134,7 +143,24 @@ class ScreensTest {
     }
 
     @Test @Config(qualifiers = LANDSCAPE) fun `free play`() {
-        compose.setContent { ManelloTheme { FreePlayScreen({}, {}, {}) } }
+        compose.setContent { ManelloTheme { FreePlayScreen(FakePlay(null), {}) } }
         save("free-play")
+    }
+
+    @Test fun `free play on a connected piano`() {
+        compose.setContent { ManelloTheme { FreePlayScreen(FakePlay("Digital Piano"), {}) } }
+        compose.onNodeWithText("Digital Piano").assertExists()
+        save("free-play-connected")
+    }
+
+    private class FakePlay(override val piano: String?) : FreePlay {
+        private val live = LiveHands(HandSize.MEDIUM).apply { for (p in listOf(48, 60, 64, 67)) press(p, 80, 1.0) }
+        override val time = 1.3
+        override val held = live.held().associate { it.note.pitch to Held(it.hand, it.finger) }
+        override val trails = live.held().map { Trail(it.note.pitch, it.hand, it.finger, 1.0, null) }
+        override fun hands() = live.poses(time)
+        override fun window(smallest: Double) = 400.0 to smallest
+        override fun press(pitch: Int) = Unit
+        override fun lift(pitch: Int) = Unit
     }
 }

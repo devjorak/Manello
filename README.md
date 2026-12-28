@@ -13,6 +13,15 @@ Open this folder in Android Studio, let it sync, and press Run. It needs a phone
 
 It can't read notes from a PDF or a photo.
 
+65 classical pieces come with the app. They are listed in `tools/songs/catalog.tsv`.
+
+## Play along on a real piano
+
+Connect a digital piano or MIDI keyboard to the phone with a USB cable. The app sounds the keys, and:
+
+- in a song, "Wait for me" stops at each note until you play it. Notes, score and hands move with you. Choose "Practise left" or "Practise right" and the app plays the other hand.
+- in "Play the piano", the hands copy what you play and show a finger for every key. The app picks that finger from the keys you played, because a MIDI cable does not carry which finger you used.
+
 ## How it decides
 
 - `core/.../Fingering.kt` searches for the easiest fingering. Every step must obey the physical limits in `Hands.kt`: how far each pair of fingers stretches, how fast a finger can repeat and how fast a hand can move.
@@ -21,10 +30,15 @@ It can't read notes from a PDF or a photo.
 
 The limits were tuned on 48 scores and 30 recordings of concert pianists. They describe what trained hands can do, so "Possible" on a hard piece still means a lot of practice. Slides (glissandos) are not modelled and come out as too fast.
 
+The comfort weights in `Hands.kt` were learned from about 6,800 finger numbers that editors printed in Mutopia scores, together with the scales and arpeggios of piano method books.
+
 ## Code
 
 - `core`: plain Kotlin with no Android in it. File readers, fingering, score layout, hand movement and the sound mixer.
 - `app`: the Android app, written with Jetpack Compose.
+
+- `tools/hands`: models the hands in Blender without opening its window and writes `hand.bin`. Run `python model_hand.py OUT_DIR` with the `bpy`, `numpy` and `scikit-image` packages.
+- `tools/songs`: turns LilyPond's MIDI output into the songs of the app.
 
 `./gradlew :core:test :app:testDebugUnitTest` runs the tests. The app tests also save pictures of every screen in `app/build/screens`.
 
@@ -43,5 +57,6 @@ Play asks for a privacy policy link. [PRIVACY.md](PRIVACY.md) is written for tha
 ## Credits
 
 - Piano sound: [Salamander Grand Piano](https://sfzinstruments.github.io/pianos/salamander) by Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), shortened and mixed to mono by the app
+- Music: typeset by volunteers of the [Mutopia Project](https://www.mutopiaproject.org), mostly CC0, some CC BY and CC BY-SA. `tools/songs/catalog.tsv` names the typesetter and licence of every piece. The song files marked CC BY-SA stay under that licence.
 - Music symbols: [Bravura](https://github.com/steinbergmedia/bravura) by Steinberg, [SIL Open Font License](app/src/main/assets/fonts/Bravura-OFL.txt)
 - Fingering costs: based on Parncutt, Sloboda, Clarke, Raekallio and Desain, "An Ergonomic Model of Keyboard Fingering for Melodic Fragments" (1997)

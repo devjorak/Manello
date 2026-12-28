@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<devices>
+    <device manufacturer="Manello" product="Test Piano" name="Test Piano">
+        <output-port name="keys" />
+    </device>
+</devices>

@@ -2,6 +2,8 @@ package com.manello.piano
 
 import android.app.Application
 import android.net.Uri
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableDoubleStateOf
@@ -10,16 +12,21 @@ import androidx.compose.runtime.setValue
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
 import com.manello.core.Analyzer
-import com.manello.core.Demos
 import com.manello.core.Engraver
+import com.manello.core.Follower
 import com.manello.core.Hand
+import com.manello.core.HandPose
 import com.manello.core.HandSize
+import com.manello.core.PlayedNote
 import com.manello.core.Song
 import com.manello.core.SongFormatException
 import com.manello.core.SongReader
+import com.manello.piano.ui.FreePlay
+import com.manello.piano.ui.Held
 import com.manello.piano.ui.LoadedSong
 import com.manello.piano.ui.SongRow
 import com.manello.piano.ui.StageScene
+import com.manello.piano.ui.Trail
 import com.manello.piano.ui.Transport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
@@ -40,9 +47,35 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     class Choice(val song: Song, val fileName: String, val bytes: ByteArray)
 
     private val library = Library(app)
+    val songs = Songs(app.assets)
     private val audio = AudioEngine(app)
     private var current: Song? = null
+    private var currentId = ""
     private var work: Job? = null
+    private val main = Handler(Looper.getMainLooper())
+
+    /** What the player does, with fingers for it. */
+    private var live = LivePiano(library.handSize)
+    private val midi = MidiInput(app, object : MidiInput.Listener {
+        override fun onKey(pitch: Int, velocity: Int) {
+            // Sound first, straight from the cable.
+            if (velocity > 0) audio.player?.press(pitch, velocity) else audio.player?.lift(pitch)
+            main.post { if (velocity > 0) played(pitch, velocity) else live.lift(pitch) }
+        }
+
+        override fun onPedal(down: Boolean) {
+            audio.player?.pedal(down)
+        }
+
+        override fun onPiano(name: String?) {
+            if (name != null && piano == null) follow(true)
+            if (name == null && piano != null) follow(false)
+            piano = name
+        }
+    })
+
+    override var piano by mutableStateOf<String?>(null)
+        private set
 
     var screen by mutableStateOf<Screen>(Screen.Home)
         private set
@@ -52,7 +85,6 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         private set
     var yours by mutableStateOf(rows())
         private set
-    val demos = Demos.all.map { SongRow(it.id, it.title, it.composer, false) }
 
     init {
         // Slow on some devices, so songs open without waiting for it.
@@ -71,7 +103,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         val open = screen as? Screen.Playing ?: return
         p.load(open.song.analysis.fingering.notes)
         p.seek(time)
-        if (isPlaying) {
+        if (isPlaying && !isFollowing) {
             settle()
             p.play()
         }
@@ -105,19 +137,20 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     }
 
     private suspend fun keep(song: Song, name: String, bytes: ByteArray, tracks: Set<Int>) {
-        withContext(Dispatchers.IO) { library.add(song.title, name, tracks, bytes) }
+        val entry = withContext(Dispatchers.IO) { library.add(song.title, name, tracks, bytes) }
         yours = rows()
-        analyze(song.withTracks(tracks))
+        analyze(song.withTracks(tracks), entry.id)
     }
 
     fun open(id: String) {
-        val demo = Demos.all.firstOrNull { it.id == id }
-        val entry = if (demo == null) library.entries().firstOrNull { it.id == id } ?: return else null
-        start(demo?.title ?: entry!!.title) {
-            val song = withContext(Dispatchers.Default) {
-                demo?.song?.invoke() ?: SongReader.read(library.bytes(entry!!), entry.fileName).withTracks(entry.tracks)
-            }
-            analyze(song)
+        val included = songs.title(id)
+        if (included != null) {
+            start(included) { analyze(withContext(Dispatchers.Default) { songs.open(id) }, id) }
+            return
+        }
+        val entry = library.entries().firstOrNull { it.id == id } ?: return
+        start(entry.title) {
+            analyze(withContext(Dispatchers.Default) { SongReader.read(library.bytes(entry), entry.fileName).withTracks(entry.tracks) }, id)
         }
     }
 
@@ -128,8 +161,10 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
 
     fun changeHandSize(size: HandSize) {
         library.handSize = size
+        live.close()
+        live = LivePiano(size)
         val song = current ?: return
-        start(song.title) { analyze(song) }
+        start(song.title) { analyze(song, currentId) }
     }
 
     private fun start(title: String, block: suspend () -> Unit) {
@@ -155,16 +190,19 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         screen = Screen.Home
     }
 
-    private suspend fun analyze(song: Song) {
+    private suspend fun analyze(song: Song, id: String) {
         if (song.notes.isEmpty()) throw SongFormatException("The parts you picked have no notes.")
         screen = Screen.Working(song.title)
         current = song
+        currentId = id
         val size = library.handSize
         val loaded = withContext(Dispatchers.Default) {
-            val analysis = Analyzer.analyze(song, size) { !isActive }
+            val known = library.plan(id, size) ?: if (size == HandSize.MEDIUM) songs.plan(id) else null
+            val analysis = Analyzer.analyze(song, size, known) { !isActive }
             if (!isActive) throw CancellationException()
+            library.keep(id, size, analysis.plan)
             val notes = analysis.fingering.notes
-            LoadedSong(song.title, analysis, Engraver.engrave(analysis.song, notes), StageScene(notes, analysis.song.duration))
+            LoadedSong(song.title, analysis, Engraver.engrave(analysis.song, notes), StageScene(notes, analysis.song.duration, size))
         }
         audio.player?.load(loaded.analysis.fingering.notes)
         time = 0.0
@@ -172,6 +210,8 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         muted = emptySet()
         audio.player?.muted = muted
         changeLoop(null)
+        follower = null
+        if (isFollowing) startFollower(loaded)
         screen = Screen.Playing(loaded)
     }
 
@@ -210,12 +250,122 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     /** After a jump the speaker still has old sound queued. Until then, show the target. */
     private var settleAt = 0L
 
-    /** Called for every drawn frame while the song plays. */
+    /** Called for every drawn frame while something may move. */
     fun onFrame() {
+        val now = System.nanoTime()
+        val step = ((now - lastFrame) / 1e9).coerceIn(0.0, 0.1)
+        lastFrame = now
+        if (isFollowing || screen == Screen.FreePlay) live.onFrame()
+        val f = follower
+        if (isFollowing && f != null) {
+            if (isPlaying) onFollowed(f, step)
+            return
+        }
         val p = audio.player ?: return
-        if (System.nanoTime() < settleAt) return
+        if (!isPlaying || now < settleAt) return
         isPlaying = p.isPlaying
         time = if (p.isPlaying) audio.audiblePosition() else p.position
+    }
+
+    /** Whether the picture can change without a touch on the screen. */
+    val isMoving get() = isPlaying || isFollowing || screen == Screen.FreePlay
+
+    // ---- Following the player ----
+
+    private var lastFrame = 0L
+    private var follower: Follower? = null
+    private val accompaniment = ArrayList<PlayedNote>()
+
+    /** How much the hands show what is really played instead of what the song has here. */
+    private var astray = 0.0
+    private var isAstray = false
+
+    override var isFollowing by mutableStateOf(false)
+        private set
+    override var wanted by mutableStateOf<Set<Int>>(emptySet())
+        private set
+    override val held get() = live.held
+
+    override fun follow(on: Boolean) {
+        if (on == isFollowing) return
+        stopPlaying()
+        isFollowing = on
+        wanted = emptySet()
+        follower = null
+        val open = screen as? Screen.Playing ?: return
+        if (on) startFollower(open.song) else audio.player?.seek(time)
+    }
+
+    private fun startFollower(song: LoadedSong) {
+        val yours = muted.ifEmpty { Hand.entries.toSet() }
+        hush()
+        follower = Follower(song.analysis.fingering.notes, yours).also {
+            it.seek(time)
+            wanted = it.wanted
+        }
+        isAstray = false
+    }
+
+    private fun hush() {
+        for (n in accompaniment) audio.player?.lift(n.note.pitch)
+        accompaniment.clear()
+    }
+
+    private fun onFollowed(f: Follower, step: Double) {
+        for (n in f.tick(step * speed)) {
+            audio.player?.press(n.note.pitch, n.note.velocity)
+            accompaniment += n
+        }
+        accompaniment.removeAll { n -> (n.note.end <= f.time).also { if (it) audio.player?.lift(n.note.pitch) } }
+        // Glide when the player is ahead, so that the hands move there instead of jumping.
+        val gap = f.time - time
+        time = if (Math.abs(gap) < 0.004) f.time else time + gap * (1 - Math.exp(-step * 28))
+        astray += ((if (isAstray) 1.0 else 0.0) - astray) * (1 - Math.exp(-step * 14))
+        wanted = f.wanted
+        val again = loop
+        val end = (screen as? Screen.Playing)?.song?.analysis?.song?.duration ?: return
+        if (again != null && f.time >= again.endInclusive - 0.04) seek(again.start)
+        else if (f.isFinished && f.time >= end) {
+            hush()
+            isPlaying = false
+        }
+    }
+
+    /** A key went down, on the piano or on the screen. */
+    private fun played(pitch: Int, velocity: Int) {
+        live.press(pitch, velocity)
+        val f = follower ?: return
+        if (!isFollowing || screen !is Screen.Playing) return
+        if (f.isFinished) f.seek(loop?.start ?: 0.0)
+        // Playing is the best way to say "go".
+        isPlaying = true
+        isAstray = !f.press(pitch)
+        wanted = f.wanted
+    }
+
+    override fun hands(): List<HandPose>? {
+        if (!isFollowing) return null
+        val song = (screen as? Screen.Playing)?.song ?: return null
+        val planned = song.scene.hands(time)
+        live.time // Keeps the picture moving while the song waits.
+        if (astray < 0.01) return planned
+        val real = live.hands()
+        return Hand.entries.mapNotNull { hand ->
+            val a = planned.firstOrNull { it.hand == hand }
+            val b = real.firstOrNull { it.hand == hand }
+            if (a != null && b != null) a.towards(b, astray) else b ?: a
+        }
+    }
+
+    val freePlay = object : FreePlay {
+        override val time get() = live.time
+        override val piano get() = this@AppModel.piano
+        override val held get() = live.held
+        override val trails get() = live.trails
+        override fun hands() = live.hands()
+        override fun window(smallest: Double) = live.window(smallest)
+        override fun press(pitch: Int) = this@AppModel.press(pitch)
+        override fun lift(pitch: Int) = this@AppModel.lift(pitch)
     }
 
     private fun settle() {
@@ -228,6 +378,10 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         } else {
             settle()
             isPlaying = true
+            follower?.let {
+                if (it.isFinished) seek(loop?.start ?: 0.0)
+                return
+            }
             // Without a piano yet, the song starts by itself as soon as there is one.
             audio.player?.play()
         }
@@ -235,6 +389,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
 
     private fun stopPlaying() {
         isPlaying = false
+        hush()
         audio.player?.pause()
     }
 
@@ -242,6 +397,12 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         val end = (screen as? Screen.Playing)?.song?.analysis?.song?.duration ?: 0.0
         time = second.coerceIn(0.0, end)
         settle()
+        follower?.let {
+            hush()
+            it.seek(time)
+            isAstray = false
+            wanted = it.wanted
+        }
         audio.player?.seek(time)
     }
 
@@ -258,22 +419,33 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     override fun mute(hands: Set<Hand>) {
         muted = hands
         audio.player?.muted = hands
+        if (isFollowing) (screen as? Screen.Playing)?.let { startFollower(it.song) }
     }
 
     override fun press(pitch: Int) {
         audio.player?.press(pitch)
+        played(pitch, 90)
     }
 
     override fun lift(pitch: Int) {
         audio.player?.lift(pitch)
+        live.lift(pitch)
     }
 
-    fun onVisible() = audio.start()
+    fun onVisible() {
+        audio.start()
+        midi.start()
+    }
 
     fun onHidden() {
         stopPlaying()
+        midi.stop()
         audio.stop()
     }
 
-    override fun onCleared() = audio.stop()
+    override fun onCleared() {
+        midi.stop()
+        audio.stop()
+        live.close()
+    }
 }

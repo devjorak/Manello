@@ -26,6 +26,8 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
     private val fade = Math.exp(-1.0 / (sampleRate * 0.12)).toFloat()
     private var loaded = Loaded(emptyList(), emptyList(), 0.0)
     private var next = 0
+    private var pedal = false
+    private val sustained = HashSet<Int>()
 
     @Volatile var position = 0.0
         private set
@@ -68,9 +70,21 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
     }
 
     /** For keys touched on screen. */
-    fun press(pitch: Int, velocity: Int = 90) = commands.add { start(pitch, velocity, TOUCH - pitch) }
+    fun press(pitch: Int, velocity: Int = 90) = commands.add {
+        sustained -= TOUCH - pitch
+        start(pitch, velocity, TOUCH - pitch)
+    }
 
-    fun lift(pitch: Int) = commands.add { release(TOUCH - pitch) }
+    fun lift(pitch: Int) = commands.add { if (pedal) sustained += TOUCH - pitch else release(TOUCH - pitch) }
+
+    /** The right pedal of a connected piano. It holds touched keys until it comes up. */
+    fun pedal(down: Boolean) = commands.add {
+        pedal = down
+        if (!down) {
+            for (key in sustained) release(key)
+            sustained.clear()
+        }
+    }
 
     private fun jump(second: Double) {
         position = second

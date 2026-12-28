@@ -68,17 +68,19 @@ private fun App(model: AppModel) {
 
     when (val screen = model.screen) {
         AppModel.Screen.Home -> HomeScreen(
-            model.yours, model.demos,
+            model.yours, model.songs.sections,
             // Phones disagree on the type of .mid and .mxl files, so every file can be picked.
             onOpenFile = { picker.launch(arrayOf("*/*")) },
             onFreePlay = model::freePlay,
             onOpen = model::open,
             onDelete = model::remove,
-            onAbout = { model.say("About Manello", context.assets.open("credits.txt").bufferedReader().use { it.readText() }) },
+            onAbout = { model.say("About Manello", context.assets.open("credits.txt").bufferedReader().use { it.readText() } + "\n" + model.songs.credits()) },
         )
         AppModel.Screen.FreePlay -> {
             BackHandler(onBack = model::home)
-            FreePlayScreen(model::press, model::lift, model::home)
+            KeepScreenOn()
+            Animate(model)
+            FreePlayScreen(model.freePlay, model::home)
         }
         is AppModel.Screen.Working -> {
             BackHandler(onBack = model::home)
@@ -87,8 +89,7 @@ private fun App(model: AppModel) {
         is AppModel.Screen.Playing -> {
             BackHandler(onBack = model::home)
             KeepScreenOn()
-            // Nothing moves while the song is paused, so let the screen rest.
-            LaunchedEffect(model.isPlaying) { while (model.isPlaying) withFrameNanos { model.onFrame() } }
+            Animate(model)
             SongScreen(screen.song, model, musicFont, model::changeHandSize, model::home)
         }
     }
@@ -96,6 +97,10 @@ private fun App(model: AppModel) {
     model.choice?.let { TrackPicker(it.song, model::choose, model::cancelChoice) }
     model.message?.let { (title, text) -> MessageDialog(title, text, model::dismissMessage) }
 }
+
+/** Nothing moves while a song is paused, so then the screen may rest. */
+@Composable
+private fun Animate(model: AppModel) = LaunchedEffect(model.isMoving) { while (model.isMoving) withFrameNanos { model.onFrame() } }
 
 /** Both hands are on the piano, so nobody touches the screen for minutes. */
 @Composable

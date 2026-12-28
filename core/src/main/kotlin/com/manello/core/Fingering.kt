@@ -16,6 +16,8 @@ class Fingering(
     val pedalNotes: Int,
     /** Average effort per strike. Used for the difficulty label. */
     val effort: Double,
+    /** Effort of the whole song. */
+    val cost: Double = 0.0,
 )
 
 /**
@@ -35,6 +37,9 @@ class FingeringSolver(
     /** Work harder to share very fast runs between the hands. */
     private val spreadRuns: Boolean = false,
     private val isCancelled: () -> Boolean = { false },
+    private val comfort: Comfort = Comfort(),
+    /** Fingers that are already decided, by index in [Song.notes]. 0 leaves the choice open. */
+    private val decided: IntArray? = null,
 ) {
     /** Everything struck at one moment, one entry per key. */
     private class Slice(val time: Double, val pitches: IntArray, val ends: DoubleArray, val written: Array<Hand?>, val members: List<List<Int>>)
@@ -63,7 +68,7 @@ class FingeringSolver(
 
     private class Move(val state: HandState, val grip: Grip?, val cost: Double)
 
-    private class Node(val left: HandState, val right: HandState, val cost: Double, val parent: Node?, val leftGrip: Grip?, val rightGrip: Grip?)
+    private class Node(val left: HandState, val right: HandState, val cost: Double, val parent: Node?, val slice: Slice?, val leftGrip: Grip?, val rightGrip: Grip?)
 
     private class Share(val left: List<Grip>, val right: List<Grip>, val leftMask: Int, val rightMask: Int, val cost: Double)
 
@@ -94,7 +99,7 @@ class FingeringSolver(
 
     fun solve(): Fingering {
         val fresh = HandState(IntArray(6) { -1 }, DoubleArray(6) { -9.0 }, DoubleArray(6) { -9.0 }, DoubleArray(6), -9.0, -1, 0)
-        var beam = listOf(Node(fresh, fresh, 0.0, null, null, null))
+        var beam = listOf(Node(fresh, fresh, 0.0, null, null, null, null))
         val recent = ArrayDeque<List<Node>>()
         val used = ArrayList<Slice>(slices.size)
         val lastStruck = DoubleArray(128) { -9.0 }
@@ -131,7 +136,7 @@ class FingeringSolver(
             if (recent.size > LOOK_BACK) recent.removeFirst()
             used += slice
             // A skipped slice still needs its own node, so the path has one step per slice.
-            beam = if (slice.pitches.isEmpty()) beam.map { Node(it.left, it.right, it.cost, it, null, null) } else next
+            beam = if (slice.pitches.isEmpty()) beam.map { Node(it.left, it.right, it.cost, it, null, null, null) } else next
             if (problems.size >= MAX_PROBLEMS) break
         }
         return finish(beam.minByOrNull { it.cost }, used)
@@ -156,18 +161,60 @@ class FingeringSolver(
             }
 
         val best = HashMap<Pair<HandState, HandState>, Node>()
-        for (node in beam) for (share in shares) {
-            val lefts = movesFor(node.left, share.leftMask, share.left, Hand.LEFT)
-            if (lefts.isEmpty()) continue
-            val rights = movesFor(node.right, share.rightMask, share.right, Hand.RIGHT)
-            for (l in lefts) for (r in rights) {
-                val cost = node.cost + share.cost + l.cost + r.cost + crossing(l.state, r.state, slice.time)
-                val key = l.state to r.state
-                val old = best[key]
-                if (old == null || cost < old.cost) best[key] = Node(l.state, r.state, cost, node, l.grip, r.grip)
+        for (node in beam) {
+            val memory = Memory(node, slice)
+            for (share in shares) {
+                val lefts = movesFor(node.left, share.leftMask, share.left, Hand.LEFT)
+                if (lefts.isEmpty()) continue
+                val rights = movesFor(node.right, share.rightMask, share.right, Hand.RIGHT)
+                for (l in lefts) for (r in rights) {
+                    val cost = node.cost + share.cost + l.cost + r.cost + crossing(l.state, r.state, slice.time) +
+                        memory.habit(l.grip, 0) + memory.habit(r.grip, 1)
+                    val key = l.state to r.state
+                    val old = best[key]
+                    if (old == null || cost < old.cost) best[key] = Node(l.state, r.state, cost, node, slice, l.grip, r.grip)
+                }
             }
         }
         return if (best.size <= width) best.values.toList() else best.values.sortedBy { it.cost }.subList(0, width)
+    }
+
+    /**
+     * What each hand did with the same keys, and with their octaves, a moment ago. Pianists keep one
+     * fingering for a pattern when it comes back, and use the same one in every octave of a scale.
+     */
+    private inner class Memory(node: Node, slice: Slice) {
+        private val same = Array(2) { IntArray(slice.pitches.size) }
+        private val octave = Array(2) { IntArray(slice.pitches.size) }
+
+        init {
+            var at: Node? = node
+            var steps = 0
+            while (at != null && steps++ < MEMORY) {
+                val s = at.slice
+                if (s != null) for (h in 0..1) {
+                    val grip = (if (h == 0) at.leftGrip else at.rightGrip) ?: continue
+                    for (i in grip.keys.indices) for (k in slice.pitches.indices) {
+                        val d = Math.abs(s.pitches[grip.keys[i]] - slice.pitches[k])
+                        if (d == 0 && same[h][k] == 0) same[h][k] = grip.fingers[i]
+                        if (d == 12 && octave[h][k] == 0 && grip.keys.size == 1) octave[h][k] = grip.fingers[i]
+                    }
+                }
+                at = at.parent
+            }
+        }
+
+        fun habit(grip: Grip?, h: Int): Double {
+            if (grip == null) return 0.0
+            var cost = 0.0
+            for (i in grip.keys.indices) {
+                val was = same[h][grip.keys[i]]
+                if (was != 0 && was != grip.fingers[i]) cost += comfort[Comfort.OTHER_FINGER]
+                val far = octave[h][grip.keys[i]]
+                if (grip.keys.size == 1 && far != 0 && far != grip.fingers[i]) cost += comfort[Comfort.OTHER_OCTAVE]
+            }
+            return cost
+        }
     }
 
     /** Starts again from a few strikes back, with many more candidates. */
@@ -177,7 +224,7 @@ class FingeringSolver(
             if (recent.size < back) break
             var wide = recent[recent.size - back]
             for (s in used.subList(used.size - back, used.size)) {
-                wide = if (s.pitches.isEmpty()) wide.map { Node(it.left, it.right, it.cost, it, null, null) }
+                wide = if (s.pitches.isEmpty()) wide.map { Node(it.left, it.right, it.cost, it, null, null, null) }
                 else advance(wide, s, shares(s, true), WIDE_BEAM, WIDE_BRANCH)
             }
             val found = advance(wide, slice, shares, BEAM, WIDE_BRANCH)
@@ -226,6 +273,8 @@ class FingeringSolver(
             }
             val first = if (i == 0) 1 else fingers[i - 1] + 1
             for (f in first..5) {
+                val fixed = decided?.get(slice.members[keys[i]][0]) ?: 0
+                if (fixed != 0 && (fixed % 10 != f || fixed > 10 && (fixed > 20) != (hand == Hand.LEFT))) continue
                 // Leave enough fingers for the keys that remain. The thumb may take two of them.
                 if (5 - f < count - 1 - i - (if (wide && i == 0) 1 else 0)) break
                 fingers[i] = f
@@ -300,7 +349,7 @@ class FingeringSolver(
             if (stillDown) {
                 if (!canKeep(f, pitch[f], slice, grip, hand)) {
                     val again = grip.fingers.indices.any { slice.pitches[grip.keys[it]] == pitch[f] }
-                    if (!again) cost += 1.5 + 3 * minOf(1.0, left)
+                    if (!again) cost += comfort[Comfort.LET_GO] + comfort[Comfort.LET_GO_LONG] * minOf(1.0, left)
                     heldUntil[f] = t
                 }
             } else if (t - struck[f] > FORGET_AFTER && t - heldUntil[f] > FORGET_AFTER) {
@@ -350,23 +399,27 @@ class FingeringSolver(
             val p = slice.pitches[keys[i]]
             val f = fingers[i]
             for (j in 0 until i) {
+                if (fingers[j] == 3 && f == 4) cost += comfort[Comfort.CHORD_THREE_FOUR]
                 if (fingers[j] == f) cost += 6.0
-                else cost += Comfort.span(fingers[j], f, semitones(slice.pitches[keys[j]], p, hand), size)
+                else cost += comfort.span(fingers[j], f, semitones(slice.pitches[keys[j]], p, hand), size, true)
             }
             if (keys.size == 1) {
-                if (f >= 4) cost += 0.4
+                cost += comfort[if (f >= 4) Comfort.SINGLE_4 + f - 4 else Comfort.SINGLE_1 + f - 1]
+                if (Keyboard.isBlack(p)) cost += comfort[Comfort.BLACK_1 + f - 1]
             } else {
-                if (f == 4) cost += 0.9
-                if (f == 5) cost += 0.2
+                if (f >= 4) cost += comfort[Comfort.CHORD_4 + f - 4]
             }
             if (Keyboard.isBlack(p)) cost += when {
-                f == 1 && keys.size == 1 -> 1.0
-                f == 1 -> 0.5
-                f == 5 && keys.size == 1 -> 0.5
+                f == 1 && keys.size == 1 -> comfort[Comfort.THUMB_BLACK_SINGLE]
+                f == 1 -> comfort[Comfort.THUMB_BLACK_CHORD]
+                f == 5 && keys.size == 1 -> comfort[Comfort.FIFTH_BLACK]
                 else -> 0.0
             }
             // Usual landing spots for the thumb. This only settles ties between equal fingerings.
             if (f == 1 && (p % 12 == 0 || p % 12 == if (hand == Hand.RIGHT) 5 else 7)) cost -= 0.1
+            // The little finger takes the outside of big chords, and of octaves between white keys.
+            val octave = keys.size == 2 && i == 1 && Math.abs(p - slice.pitches[keys[0]]) >= 12 && !Keyboard.isBlack(p)
+            if ((keys.size >= 3 && i == keys.size - 1 || octave) && f != 5) cost += comfort[Comfort.CHORD_OUTER]
             val written = slice.written[keys[i]]
             cost += if (written != null) (if (written == hand) 0.0 else 8.0)
             else if (hand == Hand.LEFT) ((p - 58) * 0.35).coerceIn(0.0, 6.0)
@@ -394,7 +447,7 @@ class FingeringSolver(
                 pairs++
             }
         }
-        var cost = if (pairs == 0) 0.0 else sum / pairs
+        var cost = if (pairs == 0) 0.0 else sum / Math.pow(pairs.toDouble(), comfort[Comfort.CHORD_SHARE])
 
         if (grip.keys.size == 1 && state.beforeFinger > 0 && pairs == 1) {
             cost += positionChange(state, grip.fingers[0], slice.pitches[grip.keys[0]], hand)
@@ -406,47 +459,54 @@ class FingeringSolver(
 
     private fun pairCost(f: Int, from: Int, g: Int, to: Int, hand: Hand, dt: Double, melodic: Boolean): Double {
         if (f == g) {
-            if (from == to) return if (dt < 0.11) 8.0 else if (dt < 0.2) 2.0 else 0.0
+            if (from == to) return if (dt < 0.11) comfort[Comfort.REPEAT_FAST] else if (dt < 0.2) comfort[Comfort.REPEAT_MEDIUM] else 0.0
             // Chords slide along as one shape. In a melody the same finger twice breaks the line.
-            return if (melodic) 8.0 + 0.4 * Math.abs(to - from) else 2.0 + 0.15 * Math.abs(to - from)
+            return if (melodic) comfort[Comfort.SLIDE] + comfort[Comfort.SLIDE_FAR] * minOf(12, Math.abs(to - from))
+            else comfort[Comfort.CHORD_SLIDE] + comfort[Comfort.CHORD_SLIDE_FAR] * minOf(12, Math.abs(to - from))
         }
         // Changing fingers on a repeated note only pays off when it is quick.
-        if (from == to) return if (dt < 0.2) 0.5 else 2.0
+        // Then the fingers walk towards the thumb, 3 2 1 or 4 3 2 1.
+        if (from == to) return (if (dt < 0.2) comfort[Comfort.CHANGE_FAST] else comfort[Comfort.CHANGE_SLOW]) +
+            if (g == f - 1 || f == 1 && g >= 3) 0.0 else comfort[Comfort.REPEAT_OUTWARD]
         val a = minOf(f, g)
         val b = maxOf(f, g)
         val d = if (f < g) semitones(from, to, hand) else semitones(to, from, hand)
         val crossed = a == 1 && d < 0
-        var cost = if (crossed) Comfort.crossing(b, -d) else Comfort.span(a, b, d, size)
+        var cost = if (crossed) comfort.crossing(b, -d) else comfort.span(a, b, d, size, false)
         // Past a certain point it is a leap, and a longer leap is only slightly harder.
-        if (Math.abs(d) >= 7 && cost > 5) cost = 5 + (cost - 5) * 0.15
+        if (Math.abs(d) >= 7 && cost > 5) cost = 5 + (cost - 5) * comfort[Comfort.LEAP] + comfort[Comfort.LEAP_FINGER] * leapFinger(g, d, f < g)
         val fromBlack = Keyboard.isBlack(from)
         val toBlack = Keyboard.isBlack(to)
-        if (a == 3 && b == 4) cost += 0.4
+        if (a == 3 && b == 4) cost += comfort[Comfort.THREE_FOUR]
         // The fourth finger is awkward on a black key next to the third on a white one.
-        if (a == 3 && b == 4 && (if (f == 3) !fromBlack && toBlack else fromBlack && !toBlack)) cost += 1.0
-        if (f == 1 && fromBlack && !toBlack) cost += 2.0
-        if (g == 1 && toBlack && !fromBlack) cost += 2.0
-        if (f == 5 && fromBlack && !toBlack) cost += 2.0
-        if (g == 5 && toBlack && !fromBlack) cost += 2.0
+        if (a == 3 && b == 4 && (if (f == 3) !fromBlack && toBlack else fromBlack && !toBlack)) cost += comfort[Comfort.FOURTH_BLACK]
+        if (f == 1 && fromBlack && !toBlack || g == 1 && toBlack && !fromBlack) cost += comfort[Comfort.THUMB_FROM_BLACK]
+        if (f == 5 && fromBlack && !toBlack || g == 5 && toBlack && !fromBlack) cost += comfort[Comfort.FIFTH_FROM_BLACK]
         if (crossed) {
             val thumbBlack = if (f == 1) fromBlack else toBlack
             val otherBlack = if (f == 1) toBlack else fromBlack
             // A finger on a black key leaves room for the thumb below it.
-            if (otherBlack && !thumbBlack) cost -= 1.0
-            if (thumbBlack && !otherBlack) cost += 3.0
+            if (otherBlack && !thumbBlack) cost -= comfort[Comfort.CROSS_BLACK]
+            if (thumbBlack && !otherBlack) cost += comfort[Comfort.CROSS_THUMB_BLACK]
         }
         return cost
+    }
+
+    /** After a leap the hand wants to land on the finger that points the way it came from. */
+    private fun leapFinger(g: Int, d: Int, rising: Boolean): Double {
+        val outward = (d > 0) == rising
+        return if (outward) (5 - g) * 0.25 else (g - 1) * 0.25
     }
 
     /** Looks across three notes to see whether the whole hand had to move. */
     private fun positionChange(state: HandState, g: Int, to: Int, hand: Hand): Double {
         val f = state.beforeFinger
         val from = state.beforePitch
-        if (f == g) return if (from == to) 0.0 else 2.0
-        if (from == to) return 1.0
+        if (f == g) return if (from == to) 0.0 else comfort[Comfort.SAME_AFTER_ONE]
+        if (from == to) return comfort[Comfort.CHANGE_AFTER_ONE]
         val d = if (f < g) semitones(from, to, hand) else semitones(to, from, hand)
-        val beyond = Comfort.beyond(minOf(f, g), maxOf(f, g), d)
-        return if (beyond > 0) 1.0 + minOf(4.0, beyond) * 0.5 else 0.0
+        val beyond = comfort.beyond(minOf(f, g), maxOf(f, g), d)
+        return if (beyond > 0) comfort[Comfort.MOVE] + minOf(4.0, beyond) * comfort[Comfort.MOVE_FAR] else 0.0
     }
 
     private fun crossing(left: HandState, right: HandState, now: Double): Double {
@@ -556,12 +616,13 @@ class FingeringSolver(
             }
         }
         val notes = song.notes.mapIndexed { i, n -> PlayedNote(n, hands[i], fingers[i], release[i]) }
-        return Fingering(notes, problems, pedal, (last?.cost ?: 0.0) / maxOf(1, strikes))
+        return Fingering(notes, problems, pedal, (last?.cost ?: 0.0) / maxOf(1, strikes), last?.cost ?: 0.0)
     }
 
     private companion object {
         const val TOGETHER = 0.015
         const val EPS = 1e-6
+        const val MEMORY = 16
         const val BEAM = 80
         const val BRANCH = 6
         const val WIDE_BEAM = 1500
