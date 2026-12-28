@@ -64,6 +64,8 @@ class MainActivity : ComponentActivity() {
 
     /** A song tapped in a file manager or shared to the app. */
     private fun openFrom(intent: Intent) {
+        // The list of recent apps sends the old song again.
+        if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return
         if (intent.action == Intent.ACTION_VIEW) intent.data?.let(model::open)
     }
 
@@ -167,7 +169,12 @@ private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provid
         }
         model.picking = null
     }
-    LaunchedEffect(model.studio.saving) { model.studio.saving?.let(videoSaver::launch) }
+    LaunchedEffect(model.studio.saving) {
+        val name = model.studio.saving ?: return@LaunchedEffect
+        // Turning the phone must not ask twice.
+        model.studio.saving = null
+        videoSaver.launch(name)
+    }
     LaunchedEffect(model.sending) {
         val (uri, type) = model.sending ?: return@LaunchedEffect
         model.sent()

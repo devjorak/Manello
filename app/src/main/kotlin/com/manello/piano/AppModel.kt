@@ -355,7 +355,10 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
 
     private fun start(title: String, block: suspend () -> Unit) {
         work?.cancel()
+        studio.close()
         stopPlaying()
+        // Until the new piece is there, no choice may bring back the old one.
+        current = null
         screen = Screen.Working(title)
         work = viewModelScope.launch {
             try {

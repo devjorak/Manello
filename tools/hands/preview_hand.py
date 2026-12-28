@@ -1,12 +1,13 @@
-"""Renders the rigged hand at rest and curved over keys. python preview_hand.py DIR"""
+"""Renders the rigged hand at rest and curved over keys. python preview_hand.py DIR STYLE"""
 import math, os, sys
 import bpy
 from mathutils import Vector, Matrix
 
 DIR = os.path.abspath(sys.argv[1])
+STYLE = sys.argv[2] if len(sys.argv) > 2 else "slim"
 CURL = {"thumb": (4, 10, 14), "index": (30, 42, 24), "middle": (32, 46, 26), "ring": (31, 44, 25), "little": (26, 36, 20)}
 for view, pose in (("top", False), ("top", True), ("side", True)):
-    bpy.ops.wm.open_mainfile(filepath=os.path.join(DIR, "hand.blend"))
+    bpy.ops.wm.open_mainfile(filepath=os.path.join(DIR, f"hand-{STYLE}.blend"))
     scene, rig = bpy.context.scene, bpy.data.objects["HandRig"]
     if pose:
         for finger, angles in CURL.items():

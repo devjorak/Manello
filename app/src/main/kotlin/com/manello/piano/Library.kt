@@ -115,10 +115,16 @@ class Library(private val context: Context) {
         emptyList()
     }
 
+    /** Keeps a song. The same file with the same parts is the same song, with the fingers and scores it had. */
     fun add(title: String, fileName: String, tracks: Set<Int>, bytes: ByteArray): Entry {
+        val all = entries()
+        all.firstOrNull { it.fileName == fileName && it.tracks == tracks && File(folder, it.id).run { length() == bytes.size.toLong() && readBytes().contentEquals(bytes) } }?.let {
+            save(listOf(it) + (all - it))
+            return it
+        }
         val entry = Entry(UUID.randomUUID().toString(), title, fileName, tracks)
         File(folder, entry.id).writeBytes(bytes)
-        save(listOf(entry) + entries())
+        save(listOf(entry) + all)
         return entry
     }
 
