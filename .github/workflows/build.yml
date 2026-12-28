@@ -30,15 +30,11 @@ jobs:
           arch: x86_64
           target: google_apis
           script: >-
-            (adb logcat -v time > logcat.txt &);
-            (while true; do date +%T; free -m | grep Mem; ps -eo rss,comm --sort=-rss | head -4; timeout 5 adb shell dumpsys meminfo com.manello.piano | grep -E "TOTAL PSS|Graphics:|Native Heap:|Java Heap:"; sleep 3; done > memory.txt 2>&1 &);
-            timeout 700 ./gradlew :app:connectedDebugAndroidTest -Pandroid.testInstrumentationRunnerArguments.class=com.manello.piano.PlaySongTest#theHardestPieceOpensAndPlays;
+            timeout 900 ./gradlew :app:connectedDebugAndroidTest;
             result=$?;
             mkdir -p shots;
-            for f in $(timeout 20 adb shell ls /sdcard/ | tr -d '\r' | grep png); do timeout 20 adb pull /sdcard/$f shots/; done;
-            tail -150 memory.txt;
-            grep -vE "PIC|chatty" logcat.txt | tail -120;
-            grep -E "Manello|AndroidRuntime|lowmemory|OutOfMemory|DEBUG|GC freed" logcat.txt | tail -100;
+            for f in $(timeout 30 adb shell ls /sdcard/ | tr -d '\r' | grep png); do timeout 30 adb pull /sdcard/$f shots/; done;
+            timeout 30 adb logcat -d -s Manello:* AndroidRuntime:E System.err:W;
             exit $result
       - uses: actions/upload-artifact@v4
         if: always()
