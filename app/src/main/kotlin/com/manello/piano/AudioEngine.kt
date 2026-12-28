@@ -12,6 +12,7 @@ import android.os.Process
 import android.util.Log
 import com.manello.core.Player
 import com.manello.core.Sample
+import java.lang.ref.SoftReference
 import java.util.concurrent.Callable
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
@@ -43,19 +44,25 @@ class AudioEngine(private val context: Context) {
     /** Loads the piano. Slow, so call it off the main thread. Leaves no piano if [cancelled]. */
     fun load(cancelled: () -> Boolean) {
         if (player != null) return
+        unpacked.get()?.let { return use(it) }
         val began = System.nanoTime()
         val names = context.assets.list(FOLDER).orEmpty().filter { it.endsWith(".mp3") }
         val pool = Executors.newFixedThreadPool(4)
         try {
             val samples = names.map { name -> pool.submit(Callable { if (cancelled()) null else decode(name) }) }.mapNotNull { it.get() }
             if (cancelled()) return
-            this.samples = samples
-            music = Player(samples, RATE)
-            player = Player(samples, RATE)
+            if (samples.size == names.size) unpacked = SoftReference(samples)
+            use(samples)
             Log.i("Manello", "Loaded ${samples.size} of ${names.size} sounds in ${(System.nanoTime() - began) / 1_000_000} ms")
         } finally {
             pool.shutdown()
         }
+    }
+
+    private fun use(samples: List<Sample>) {
+        this.samples = samples
+        music = Player(samples, RATE)
+        player = Player(samples, RATE)
     }
 
     fun start() {
@@ -211,6 +218,9 @@ class AudioEngine(private val context: Context) {
     }
 
     companion object {
+        /** The piano of last time, so that coming back to the app is quick. Goes when the phone needs the memory. */
+        @Volatile private var unpacked = SoftReference<List<Sample>>(null)
+
         const val RATE = 44_100
         private const val BLOCK = 256
         private const val SECONDS = 9
