@@ -54,10 +54,42 @@ import com.manello.core.TempoMap
 private const val PLAYHEAD = 0.3f
 
 /** Where the two staves sit, in staff spaces from the top. High and low notes push them apart. */
-private class Frame(bars: List<Bar>) {
-    val upper = (bars.maxOfOrNull { it.above[0] } ?: 3.0).toFloat().coerceAtLeast(4.4f) + 0.7f
-    val lower = upper + (bars.maxOfOrNull { it.below[0] + it.above[1] } ?: 6.0).toFloat().coerceAtLeast(8f) + 0.8f
-    val height = lower + (bars.maxOfOrNull { it.below[1] } ?: 3.0).toFloat().coerceAtLeast(3.6f) + 0.7f
+private class Frame(val upper: Float, val lower: Float, val height: Float) {
+    companion object {
+        private fun of(above: Double, between: Double, below: Double): Frame {
+            val upper = above.toFloat().coerceAtLeast(4.4f) + 0.7f
+            val lower = upper + between.toFloat().coerceAtLeast(8f) + 0.8f
+            return Frame(upper, lower, lower + below.toFloat().coerceAtLeast(3.6f) + 0.7f)
+        }
+
+        fun of(bars: List<Bar>) = of(bars.maxOfOrNull { it.above[0] } ?: 3.0, bars.maxOfOrNull { it.below[0] + it.above[1] } ?: 6.0, bars.maxOfOrNull { it.below[1] } ?: 3.0)
+
+        /** Room for most of the bars. */
+        fun usual(bars: List<Bar>): Frame {
+            fun most(of: (Bar) -> Double) = bars.map(of).sorted().let { if (it.isEmpty()) 3.0 else it[(it.size - 1) * 4 / 5] }
+            return of(most { it.above[0] }, most { it.below[0] + it.above[1] }, most { it.below[1] })
+        }
+
+        fun mix(a: Frame, b: Frame, u: Float) = Frame(a.upper + (b.upper - a.upper) * u, a.lower + (b.lower - a.lower) * u, a.height + (b.height - a.height) * u)
+    }
+
+    fun atLeast(o: Frame): Frame {
+        val upper = maxOf(upper, o.upper)
+        val lower = upper + maxOf(lower - this.upper, o.lower - o.upper)
+        return Frame(upper, lower, lower + maxOf(height - this.lower, o.height - o.lower))
+    }
+}
+
+/** The frame of the sliding line. One very high note must not make the whole piece small, so it only gives way around it. */
+private class Frames(private val bars: List<Bar>) {
+    private val frames = Frame.usual(bars).let { usual -> bars.indices.map { i -> Frame.of(bars.subList(maxOf(0, i - 2), minOf(bars.size, i + 5))).atLeast(usual) } }
+
+    fun at(x: Double): Frame {
+        if (frames.isEmpty()) return Frame.of(bars)
+        val i = bars.binarySearchBy(x) { it.x }.let { if (it >= 0) it else -it - 2 }.coerceIn(0, bars.size - 1)
+        val u = ((x - bars[i].x) / bars[i].width).toFloat().coerceIn(0f, 1f)
+        return Frame.mix(frames[i], frames[minOf(i + 1, frames.size - 1)], u * u * (3 - 2 * u))
+    }
 }
 
 private fun Score.beatAt(x: Double): Double {
@@ -80,8 +112,8 @@ fun SheetLine(
     playhead: Float = PLAYHEAD,
 ) {
     val measurer = rememberTextMeasurer(cacheSize = 128)
-    val frame = remember(score) { Frame(score.bars) }
-    val brush = remember(musicFont, measurer, frame) { SheetBrush(measurer, musicFont, frame).also { it.clefOf = score::clefAt } }
+    val frames = remember(score) { Frames(score.bars) }
+    val brush = remember(musicFont, measurer, score) { SheetBrush(measurer, musicFont).also { it.clefOf = score::clefAt } }
     val now by rememberUpdatedState(time)
     val seek by rememberUpdatedState(onSeek)
 
@@ -93,36 +125,40 @@ fun SheetLine(
             .pointerInput(score) {
                 detectHorizontalDragGestures { change, dx ->
                     change.consume()
-                    val x = score.xAt(tempo.toBeats(now())) - dx / (size.height / frame.height)
-                    seek(tempo.toSeconds(score.beatAt(x)))
+                    val x = score.xAt(tempo.toBeats(now()))
+                    seek(tempo.toSeconds(score.beatAt(x - dx / (size.height / frames.at(x).height))))
                 }
             }
             .pointerInput(score) {
                 detectTapGestures { at ->
-                    val space = size.height / frame.height
-                    val x = score.xAt(tempo.toBeats(now())) + (at.x - playheadAt(size.width.toFloat(), space)) / space
-                    seek(tempo.toSeconds(score.beatAt(x)))
+                    val x = score.xAt(tempo.toBeats(now()))
+                    val space = size.height / frames.at(x).height
+                    seek(tempo.toSeconds(score.beatAt(x + (at.x - playheadAt(size.width.toFloat(), space)) / space)))
                 }
             },
     ) {
         val t = time()
-        val space = size.height / frame.height
+        val x = score.xAt(tempo.toBeats(t))
+        brush.frame = frames.at(x)
+        val space = size.height / brush.frame.height
         drawRect(Palette.Paper)
-        with(brush) { drawLine(score, notes, score.xAt(tempo.toBeats(t)), playheadAt(size.width, space), space, t) }
+        with(brush) { drawLine(score, notes, x, playheadAt(size.width, space), space, t) }
     }
 }
 
 /** The sliding score for pictures that are not on the screen. */
 internal class SheetStrip(private val score: Score, private val notes: List<PlayedNote>, private val tempo: TempoMap, measurer: TextMeasurer, musicFont: FontFamily) {
-    private val frame = Frame(score.bars)
-    private val brush = SheetBrush(measurer, musicFont, frame).also { it.clefOf = score::clefAt }
+    private val frames = Frames(score.bars)
+    private val brush = SheetBrush(measurer, musicFont).also { it.clefOf = score::clefAt }
 
     /** Fills all of the space. */
     fun DrawScope.draw(time: Double) {
-        val space = size.height / frame.height
+        val x = score.xAt(tempo.toBeats(maxOf(0.0, time)))
+        brush.frame = frames.at(x)
+        val space = size.height / brush.frame.height
         drawRect(Palette.Paper)
         val playhead = maxOf(size.width * PLAYHEAD, (Engraver.HEADER.toFloat() + 1.5f) * space)
-        with(brush) { drawLine(score, notes, score.xAt(tempo.toBeats(maxOf(0.0, time))), playhead, space, time) }
+        with(brush) { drawLine(score, notes, x, playhead, space, time) }
     }
 }
 
@@ -155,8 +191,11 @@ fun SheetPage(
 
         LazyColumn(state = list, modifier = Modifier.fillMaxSize()) {
             itemsIndexed(systems) { i, bars ->
-                val frame = remember(bars) { Frame(bars) }
-                val brush = remember(musicFont, measurer, frame) { SheetBrush(measurer, musicFont, frame).also { it.clefOf = score::clefAt } }
+                val frame = remember(bars) { Frame.of(bars) }
+                val brush = remember(musicFont, measurer, frame) { SheetBrush(measurer, musicFont).also {
+                        it.clefOf = score::clefAt
+                        it.frame = frame
+                    } }
                 val needed = Engraver.HEADER + bars.sumOf { it.width }
                 // One crowded bar can be wider than the screen. Shrink that line to fit.
                 val space = SPACE * minOf(1.0, (room / needed)).toFloat()
@@ -180,9 +219,10 @@ fun SheetPage(
 
 private val SPACE = 6.dp
 
-private class SheetBrush(private val text: TextMeasurer, private val font: FontFamily, private val frame: Frame) {
-    private val upper = frame.upper
-    private val lower = frame.lower
+private class SheetBrush(private val text: TextMeasurer, private val font: FontFamily) {
+    var frame = Frame.of(emptyList())
+    private val upper get() = frame.upper
+    private val lower get() = frame.lower
     private var space = 1f
     private var time = 0.0
     private lateinit var notes: List<PlayedNote>
