@@ -1,6 +1,6 @@
 """Puts the rendered notes on their background and writes every size of the app icon.
 
-    python make_icon.py OUT_DIR
+    python make_icon.py OUT_DIR [manello|himanade]
 """
 import os, sys
 import numpy as np
@@ -8,7 +8,8 @@ from PIL import Image, ImageDraw, ImageFilter
 
 OUT = os.path.abspath(sys.argv[1])
 HERE = os.path.dirname(os.path.abspath(__file__))
-RES = os.path.join(HERE, "../../app/src/main/res/drawable-nodpi")
+NAME = sys.argv[2] if len(sys.argv) > 2 else "manello"
+RES = os.path.join(HERE, "../../app/src", NAME, "res/drawable-nodpi")
 N = 1296  # 12 pixels for each of the 108 dp of an adaptive icon
 # The letter is 50 dp: inside the 66 dp circle that no launcher ever cuts.
 LETTER = 50 * 12

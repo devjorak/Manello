@@ -150,7 +150,7 @@ private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provid
             onFreePlay = model::freePlay,
             onOpen = model::open,
             onDelete = model::remove,
-            onAbout = { model.say("About ${BuildConfig.APP_NAME}", context.assets.open("credits.txt").bufferedReader().use { it.readText() } + "\n" + model.pictures.credits() + "\n\n" + model.songs.credits()) },
+            onAbout = { model.say("About ${BuildConfig.APP_NAME}", (if (BuildConfig.ABOUT.isEmpty()) "" else BuildConfig.ABOUT + "\n\n") + context.assets.open("credits.txt").bufferedReader().use { it.readText() } + "\n" + model.pictures.credits() + "\n\n" + model.songs.credits()) },
             onLook = { isLooking = true },
             onConnect = { isConnecting = true }, piano = model.piano, onShop = shopOffer,
             hero = model.pictures.behind(model.picture, "Manello").takeIf { model.picture != Pictures.AUTO } ?: "candles",

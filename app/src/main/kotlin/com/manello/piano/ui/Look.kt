@@ -64,7 +64,7 @@ interface LookChoices {
     val stage: StageLook get() = StageLook()
     fun changeStage(value: StageLook) = Unit
 
-    val sound: PianoSound get() = PianoSound.CONCERT
+    val sound: PianoSound get() = PianoSound.NATURAL
 
     /** Changes the piano and lets it be heard. */
     fun changeSound(value: PianoSound) = Unit
@@ -126,7 +126,7 @@ fun LookPanel(choices: LookChoices, start: LookTab = LookTab.HANDS, onClose: () 
                     LookTab.HANDS -> WithPreview(choices, short) { HandChoices(choices.hands, choices::changeHands) }
                     LookTab.NOTES -> WithPreview(choices, short) { StageChoices(choices.stage, choices::changeStage) }
                     LookTab.SOUND -> LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-                        item { Title("Piano sound", "A real Steinway grand, recorded from soft to loud. Tap to hear it.") }
+                        item { Title("Piano sound", "A real Steinway concert grand, from soft to loud. Tap to hear it.") }
                         items(PianoSound.entries, key = { it.name }) { s -> MusicLine(s.title, s.about, choices.sound == s) { choices.changeSound(s) } }
                     }
                     LookTab.PICTURE -> LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
