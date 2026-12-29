@@ -164,13 +164,6 @@ private fun WithPreview(choices: LookChoices, short: Boolean, content: @Composab
 /** The colours of the notes, and what happens when they strike. */
 @Composable
 private fun StageChoices(look: StageLook, onChange: (StageLook) -> Unit) = Column {
-    Label("Colours, left and right")
-    val own = look.own ?: NoteColours.own(Color(0xFFFF5FA2), Color(0xFF5FE3FF))
-    Pair(own, look.colours.isOwn, Modifier.fillMaxWidth().padding(horizontal = 16.dp), "Your own colours") { onChange(look.copy(colours = own, own = own)) }
-    if (look.colours.isOwn) Mixer(look.colours) { onChange(look.copy(colours = it, own = it)) }
-    for (pair in NoteColours.entries.chunked(2)) Row(Modifier.padding(horizontal = 16.dp)) {
-        for (c in pair) Pair(c, look.colours == c, Modifier.weight(1f)) { onChange(look.copy(colours = c)) }
-    }
     Label("Notes")
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (t in TileStyle.entries) FilterChip(look.tile == t, { onChange(look.copy(tile = t)) }, { Text(t.title) })
@@ -178,6 +171,13 @@ private fun StageChoices(look: StageLook, onChange: (StageLook) -> Unit) = Colum
     Label("When a note strikes")
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (e in Effect.entries) FilterChip(look.effect == e, { onChange(look.copy(effect = e)) }, { Text(e.title) })
+    }
+    Label("Colours, left and right")
+    val own = look.own ?: NoteColours.own(Color(0xFFFF5FA2), Color(0xFF5FE3FF))
+    Pair(own, look.colours.isOwn, Modifier.fillMaxWidth().padding(horizontal = 16.dp), "Your own colours") { onChange(look.copy(colours = own, own = own)) }
+    if (look.colours.isOwn) Mixer(look.colours) { onChange(look.copy(colours = it, own = it)) }
+    for (pair in NoteColours.entries.chunked(2)) Row(Modifier.padding(horizontal = 16.dp)) {
+        for (c in pair) Pair(c, look.colours == c, Modifier.weight(1f)) { onChange(look.copy(colours = c)) }
     }
 }
 

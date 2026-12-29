@@ -133,7 +133,7 @@ class HandPoser(size: HandSize) {
             val turned = (p.yaw - start.yaw) * 180 / PI
             val leant = (p.roll - start.roll) * 180 / PI
             val sunk = p.height - start.height
-            var sum = ((p.x - start.x) * (p.x - start.x) + (p.y - start.y) * (p.y - start.y)) * 0.03 +
+            var sum = (p.x - start.x) * (p.x - start.x) * 0.03 + (p.y - start.y) * (p.y - start.y) * 0.05 +
                 sunk * sunk * 0.03 + turned * turned * 0.06 + leant * leant * 0.12 +
                 // Further in is the wood of the piano. Rather than go there, the hand turns or sinks to reach its keys.
                 maxOf(0.0, p.y - DEEPEST).let { it * it * 0.6 }
@@ -353,7 +353,7 @@ class HandPoser(size: HandSize) {
         private const val SLIDE = 14.0
 
         /** How much of its length a finger uses before the hand rather comes closer. A straight finger looks and feels stretched. */
-        private val EASILY = doubleArrayOf(0.91, 0.94, 0.94, 0.94, 0.92)
+        private val EASILY = doubleArrayOf(0.925, 0.94, 0.94, 0.94, 0.925)
 
         /** Furthest in that the middle finger of a hand rests at ease. Beyond it the long fingers would touch the wood. */
         const val DEEPEST = 102.0
