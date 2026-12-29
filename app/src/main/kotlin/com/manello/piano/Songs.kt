@@ -45,7 +45,9 @@ class Songs(private val assets: AssetManager, private val pictures: Pictures? = 
     fun open(id: String): Song {
         Demos.all.firstOrNull { it.id == id }?.let { return Performance(Performance.Style(level = 76)).play(it.song(), timed = false) }
         val song = SongReader.readOwn(assets.open(if ("$id.mxl" in files) "songs/$id.mxl" else "songs/$id.mid").use { it.readBytes() }, title(id)!!, paces[id], styles[id])
-        return if (id in PEDALLED) song.withPedals(Pedalling.byEar(song)) else song
+        // Scores often leave out the pedal in music that nobody plays without it.
+        val isFree = styles[id]?.let { Performance.Style.read(it).rubato >= 0.4 } == true && DRY.none { it in composer(id)!! }
+        return if (song.pedals.isEmpty() && (id in PEDALLED || isFree)) song.withPedals(Pedalling.byEar(song)) else song
     }
 
     /** The checked fingering for a medium hand, so that long pieces open at once. */
@@ -57,16 +59,16 @@ class Songs(private val assets: AssetManager, private val pictures: Pictures? = 
 
     /** The licences ask to name who made each edition. */
     fun credits() = entries.joinToString("\n") {
-        "${it.title}, ${it.composer}. Typeset by ${it.typesetter}, ${it.licence}, ${if ("noctavepiano" in it.folder) it.folder else "mutopiaproject.org/ftp/${it.folder}"}"
+        "${it.title}, ${it.composer}. Typeset by ${it.typesetter}, ${it.licence}, ${if (".com/" in it.folder || ".org/" in it.folder) it.folder else "mutopiaproject.org/ftp/${it.folder}"}"
     }
 
     private companion object {
-        /** Scores without pedal marks, of music that nobody plays without the pedal. */
-        val PEDALLED = setOf(
-            "arabesque-1", "ballade-2", "consolation-1", "consolation-4", "brahms-intermezzo", "brahms-waltz", "clair-de-lune", "gnossienne-1", "gnossienne-3", "gymnopedie-1", "gymnopedie-3", "impromptu-2",
-            "impromptu-3", "impromptu-4", "mendelssohn-19-1", "moonlight-1", "nocturne-9-2", "pathetique-2", "rach-c-sharp-minor", "scriabin-etude", "strange-lands", "traumerei",
-        )
-        val CALM_TOO = listOf("gymnopedie-1", "clair-de-lune", "moonlight-1", "nocturne-9-2", "prelude-c-major")
+        /** Pieces in strict time that need the pedal all the same. */
+        val PEDALLED = setOf("consolation-4", "impromptu-2", "impromptu-4", "impromptu-142-4", "etude-10-1", "etude-10-5", "prelude-28-14", "tchaikovsky-concerto-1", "tchaikovsky-february", "tchaikovsky-waltz", "bald-mountain", "nut-flowers")
+
+        /** Their pianos and harpsichords had no pedal, or they are played as if. */
+        val DRY = setOf("Bach", "Handel", "Scarlatti", "Rameau", "Haydn", "Mozart", "Clementi", "Kuhlau", "Pachelbel")
+        val CALM_TOO = listOf("gymnopedie-1", "clair-de-lune", "moonlight-1", "nocturne-9-1", "nocturne-9-2", "nocturne-27-2", "nocturne-72", "prelude-c-major")
         val START = listOf("ode", "carousel", "threehands")
     }
 }

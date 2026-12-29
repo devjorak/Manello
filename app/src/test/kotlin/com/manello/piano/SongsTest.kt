@@ -21,7 +21,7 @@ class SongsTest {
     /** A stored fingering that breaks a limit is thrown away, so the same plan coming back means that it held. */
     @Test fun `every song that comes with the app can be played`() {
         val included = songs.sections.drop(1).flatMap { it.rows }
-        assertTrue(included.size > 60)
+        assertTrue(included.size > 330)
         assertEquals(included.size, included.map { it.id }.toSet().size)
         for (row in included) {
             val song = songs.open(row.id)
@@ -35,6 +35,6 @@ class SongsTest {
     }
 
     @Test fun `every song names its typesetter and licence`() {
-        for (line in songs.credits().lines()) assertTrue(line, "Typeset by " in line && (", CC" in line || ", Public Domain" in line) && ("mutopiaproject.org" in line || "noctavepiano.com" in line))
+        for (line in songs.credits().lines()) assertTrue(line, "Typeset by " in line && (", CC" in line || ", Public Domain" in line) && ("mutopiaproject.org" in line || "noctavepiano.com" in line || "zenodo.org" in line))
     }
 }

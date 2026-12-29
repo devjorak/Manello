@@ -516,8 +516,8 @@ object Engraver {
         /** Writes a block as one chord, or several tied ones where no single note value is long enough. */
         private fun write(b: Block, v: Voice, m: Int): List<Chord> {
             val parts = rhythms[m].cut(b.from, b.to, v.tuplets)
-            // A key that is struck again while it is held shows the new stroke.
-            val pieces = b.pieces.sortedWith(compareBy({ notes[it.index].note.pitch }, { it.continued })).distinctBy { notes[it.index].note.pitch }
+            // A key that is struck again while it is held shows the new stroke, and of two strokes at once the one that lasts.
+            val pieces = b.pieces.sortedWith(compareBy({ notes[it.index].note.pitch }, { it.continued }, { !it.continues })).distinctBy { notes[it.index].note.pitch }
             return parts.mapIndexed { k, part ->
                 val heads = pieces.map { p ->
                     val isContinuation = k > 0 || p.continued

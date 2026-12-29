@@ -45,7 +45,22 @@ class PerformanceTest {
     @Test fun `free phrases keep the tempo as a whole`() {
         val s = line(bars = 16, style = Performance.Style(rubato = 1.0))
         assertEquals(32.0, s.tempo.toSeconds(64.0), 0.7)
-        assertTrue((0 until 64).map { s.length(it) }.let { it.max() / it.min() } in 1.03..1.25)
+        assertTrue((0 until 64).map { s.length(it) }.let { it.max() / it.min() } in 1.1..1.6)
+        // The music breathes, but it never drifts away from its meter.
+        for (bar in 0..16) assertEquals(bar * 2.0, s.tempo.toSeconds(bar * 4.0), 0.5)
+    }
+
+    @Test fun `hands are not a machine, and the sheet and the keys don't notice`() {
+        val s = line(bars = 16, style = Performance.Style(rubato = 0.6))
+        assertTrue(s.notes.map { it.lean }.distinct().size > 20)
+        for (n in s.notes) {
+            assertEquals(s.tempo.toSeconds(n.beat), n.start, 1e-6)
+            assertTrue(kotlin.math.abs(n.soundStart - n.start) <= 0.036)
+        }
+        // A key comes up before it is struck again.
+        for (same in s.notes.groupBy { it.pitch }.values) for ((a, b) in same.zipWithNext()) assertTrue(a.soundEnd < b.soundStart)
+        val exact = line(bars = 16)
+        assertTrue(exact.notes.all { it.lean == 0.0 && it.linger == 0.0 })
     }
 
     @Test fun `every piece has a style, a life of its own, and the marks of its score`() {

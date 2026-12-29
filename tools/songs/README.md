@@ -11,7 +11,10 @@
    A score that exists as MusicXML goes to `WORK/<id>/score.mxl` instead.
 3. `python tools/songs/pack.py WORK app/src/main/assets/songs` writes one track per hand, with the right tempo, and what the
    score prints around the notes (see `notation.py`).
-   `pace.tsv` beside the songs says where a performer takes time, such as in a cadenza. `MakePace.kt` finds the places.
+   `pace.tsv` beside the songs says where a performer takes time, such as in a cadenza, and which wide chords begin with the bass.
+   `MakePace.kt` finds the places.
 4. `./gradlew :core:plans` works out the fingering of every piece. It stops if a piece can't be played.
+
+The Nutcracker comes from arrangements for three hands. `two_hands.py` turns them into pieces for two, and the app's own checker says where to thin them out.
 
 To add a piece, add a line to `catalog.tsv` and check its licence first. Editions marked NC (no commercial use) don't belong in an app on a store.

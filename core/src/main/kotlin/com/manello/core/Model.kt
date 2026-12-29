@@ -28,12 +28,16 @@ data class Note(
     val voice: Int = 0,
     /** False for the strokes of a trill or a turn that the score leaves to the player. */
     val isPrinted: Boolean = true,
+    /** How much later than written a player strikes this, in seconds, too little to see. Below zero is earlier. */
+    val lean: Double = 0.0,
+    /** How much later than written a player lets this go. */
+    val linger: Double = 0.0,
 ) {
     /** A small note before the beat, which takes no time in the bar. */
     val isGrace get() = beats == 0.0
     val duration get() = end - start
-    val soundStart get() = sound?.start ?: start
-    val soundEnd get() = sound?.endInclusive ?: end
+    val soundStart get() = (sound?.start ?: start) + lean
+    val soundEnd get() = maxOf((sound?.endInclusive ?: end) + linger, soundStart + 0.02)
 }
 
 data class Track(

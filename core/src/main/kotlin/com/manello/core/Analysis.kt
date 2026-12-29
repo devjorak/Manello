@@ -64,9 +64,9 @@ class Plan(val eased: List<Double>, val rolled: List<Double>, val fingers: IntAr
 object Analyzer {
     /**
      * With [known] from an earlier [Analysis.plan] of the same song and hand this is quick. The
-     * old answer is still checked in full, and thrown away if it does not hold.
+     * old answer is still checked in full, and thrown away if it does not hold. [isQuick] doesn't ask what else would help.
      */
-    fun analyze(written: Song, size: HandSize, known: Plan? = null, isCancelled: () -> Boolean = { false }): Analysis {
+    fun analyze(written: Song, size: HandSize, known: Plan? = null, isQuick: Boolean = false, isCancelled: () -> Boolean = { false }): Analysis {
         if (known != null) replay(written, size, known, isCancelled)?.let { return it }
         var song = written
         var fingering = finger(song, size, 1.0, false, isCancelled)
@@ -100,7 +100,9 @@ object Analyzer {
                 rolled = wide.filter { t -> second.problems.none { Math.abs(it.time - t) < ROLL_LENGTH } }
             }
         }
-        return judge(song, size, fingering, rolled, Plan(eased, tried, fingering.codes()), isCancelled)
+        val plan = Plan(eased, tried, fingering.codes())
+        if (isQuick && fingering.problems.isNotEmpty()) return Analysis(Verdict.NOT_POSSIBLE, song, fingering, difficulty(song, fingering), size, plan, rolledChords = rolled)
+        return judge(song, size, fingering, rolled, plan, isCancelled)
     }
 
     /**

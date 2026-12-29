@@ -15,7 +15,7 @@ It can't read notes from a PDF or a photo.
 
 MIDI files that were played by hand get a clean score: the app finds the bars, the key and simple note lengths. What you hear stays exactly what is in the file, with its timing, loudness and pedal.
 
-73 classical pieces come with the app, listed in `tools/songs/catalog.tsv`. They end with the hardest of Liszt in their original versions, such as La Campanella and Mazeppa. Another 26 are written out in `Demos.kt` and `Tunes.kt`: tunes in the public domain, and pop pieces made for Manello.
+322 classical pieces come with the app, listed in `tools/songs/catalog.tsv`: the ballades, nocturnes and most études and preludes of Chopin, 13 numbers of The Nutcracker, sonatas, waltzes and ragtime, and the hardest of Liszt in their original versions. Another 26 are written out in `Demos.kt` and `Tunes.kt`: tunes in the public domain, and pop pieces made for Manello.
 
 Every piece also comes as "Easier" and "Easy", worked out by `Simplifier.kt`. Touch a falling note to give it another finger. The app checks that a hand can really do it and fits the other fingers around it.
 
@@ -26,6 +26,8 @@ The score is engraved like a printed one: ties and slurs, beams, voices, cue-siz
 Every piece opens at its original tempo: the composer's metronome mark where pianists follow it, or the usual concert speed. `core/.../Performance.kt` plays what the score prints: loudness and hairpins, accents, staccato, slurs, fermatas, "rit." and "a tempo". It also lets the melody sing above the other notes, and phrases breathe a little. How much is in `style.tsv` beside the songs. A MIDI file that you open keeps its own sound exactly.
 
 "Build up the speed" repeats the music from 60%, a little faster each time, up to the original tempo.
+
+The playing is that of a person: phrases grow and breathe, the tune comes a hair before what goes with it, chords don't land like a stamp, and repeats are softer. What a phrase takes in time it gives back, so the music keeps its meter. `Phrasing.kt` finds the phrases.
 
 A connected piano can play the piece itself, with the same touch and with its own right pedal.
 
@@ -102,7 +104,7 @@ Play asks for a privacy policy link. [PRIVACY.md](PRIVACY.md) is written for tha
 ## Credits
 
 - Piano sound: a Steinway B from the [Versilian Community Sample Library](https://github.com/sgossner/VCSL), CC0. `tools/sounds/pack.py` and `first.py` prepare the recordings
-- Music: typeset by volunteers of the [Mutopia Project](https://www.mutopiaproject.org) and by [Noctave](https://noctavepiano.com), mostly CC0, some CC BY and CC BY-SA. `tools/songs/catalog.tsv` names the typesetter and licence of every piece. The song files marked CC BY-SA stay under that licence.
+- Music: typeset by volunteers of the [Mutopia Project](https://www.mutopiaproject.org) and by [Noctave](https://noctavepiano.com), and from the public domain scores of [PDMX](https://zenodo.org/records/15571083), CC0, public domain, CC BY and CC BY-SA. `tools/songs/catalog.tsv` names the typesetter and licence of every piece. The song files marked CC BY-SA stay under that licence.
 - Music symbols: [Bravura](https://github.com/steinbergmedia/bravura) by Steinberg, [SIL Open Font License](app/src/main/assets/fonts/Bravura-OFL.txt)
 - Portraits of composers: paintings, drawings and photographs in the public domain, from Wikimedia Commons. `tools/pictures/portraits.tsv` lists each one with its artist and page.
 - Fingering costs: based on Parncutt, Sloboda, Clarke, Raekallio and Desain, "An Ergonomic Model of Keyboard Fingering for Melodic Fragments" (1997)
