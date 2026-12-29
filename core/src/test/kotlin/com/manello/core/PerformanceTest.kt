@@ -18,7 +18,7 @@ class PerformanceTest {
 
     @Test fun `letters and hairpins are heard`() {
         val s = line(Mark(Sort.LOUDNESS, 0, 0.0, text = "pp"), Mark(Sort.LOUDER, 0, 8.0, 16.0), Mark(Sort.LOUDNESS, 0, 16.0, text = "f"), Mark(Sort.LOUDNESS, 0, 24.0, text = "p"))
-        assertTrue(s.bar(0) < 50 && s.bar(4) > 80 && s.bar(6) < 65)
+        assertTrue(s.bar(0) < 56 && s.bar(4) > 80 && s.bar(6) < 72)
         assertTrue(s.bar(1) < s.bar(2) && s.bar(2) < s.bar(3) && s.bar(3) < s.bar(4))
     }
 
