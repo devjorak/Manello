@@ -132,7 +132,7 @@ private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provid
     var isConnecting by rememberSaveable { mutableStateOf(false) }
     var isShopping by rememberSaveable { mutableStateOf(false) }
     val onShop = { isShopping = true }
-    val shopOffer = if (model.shop.isClean && !model.shop.isTrial) null else onShop
+    val shopOffer = if (BuildConfig.TESTER || model.shop.isClean && !model.shop.isTrial) null else onShop
     var isWide by rememberSaveable { mutableStateOf(false) }
     val isPhone = LocalConfiguration.current.smallestScreenWidthDp < 600
     val screen = model.screen
@@ -190,7 +190,7 @@ private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provid
                 onConnect = { isConnecting = true },
                 onWide = if (isPhone) ({ isWide = !isWide }) else null,
                 picture = model.behind(screen.song), pictureStrength = model.pictureStrength,
-                studio = studio, onShop = if (model.shop.isClean) null else onShop, onStage = model.look::changeStage,
+                studio = studio, onShop = if (BuildConfig.TESTER || model.shop.isClean) null else onShop, onStage = model.look::changeStage,
             )
         }
     }

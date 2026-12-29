@@ -23,11 +23,12 @@ android {
         minSdk = 26
         targetSdk = 36
         // Goes up by one with every upload to Google Play.
-        versionCode = 8
+        versionCode = 9
         versionName = "1.0"
         resValue("string", "app_name", appName)
         buildConfigField("String", "APP_NAME", "\"${appName}\"")
         buildConfigField("boolean", "TRIAL", "false")
+        buildConfigField("boolean", "TESTER", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -47,7 +48,17 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             signingConfig = signingConfigs.findByName("release")
         }
-        debug { buildConfigField("boolean", "TRIAL", "true") }
+        debug {
+            buildConfigField("boolean", "TRIAL", "true")
+            // "-Ptester" shows the version for testers in the screen tests.
+            if (project.hasProperty("tester")) buildConfigField("boolean", "TESTER", "true")
+        }
+        // For the test tracks of Google Play: a large watermark behind the notes, and nothing to buy.
+        create("beta") {
+            initWith(getByName("release"))
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "TESTER", "true")
+        }
         // To try on a phone: as fast as the one on Google Play, which a debug build is not, and nothing has to be bought.
         create("trial") {
             initWith(getByName("release"))
@@ -76,6 +87,11 @@ android {
     testOptions { unitTests.isIncludeAndroidResources = true }
 
     androidResources { noCompress += "mp3" }
+}
+
+// Google Play takes every number once, and the real app has to replace the one for testers.
+androidComponents {
+    onVariants(selector().withBuildType("release")) { v -> v.outputs.forEach { it.versionCode.set(it.versionCode.get() + 1) } }
 }
 
 kotlin {

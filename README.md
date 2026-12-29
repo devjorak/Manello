@@ -98,7 +98,7 @@ The comfort weights in `Hands.kt` were learned from about 6,800 finger numbers t
 
 ## Put it on Google Play
 
-1. In Android Studio choose Build, then Generate Signed App Bundle, and create an upload key. Keep the key file and its passwords somewhere safe and never commit them.
+1. In Android Studio choose Build, then Generate Signed App Bundle, and create an upload key. In the last step pick `beta` for the test tracks (a large watermark, nothing to buy) or `release` for the real app. Keep the key file and its passwords somewhere safe and never commit them.
 2. Upload the `.aab` file in the Play Console.
 3. For each update, raise `versionCode` in `app/build.gradle.kts`.
 

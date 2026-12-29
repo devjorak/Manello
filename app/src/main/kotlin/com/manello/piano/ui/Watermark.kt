@@ -57,6 +57,21 @@ internal fun DrawScope.drawWatermark(text: TextMeasurer, corner: Offset, color: 
     drawText(laid, topLeft = Offset(corner.x - laid.size.width, corner.y - laid.size.height))
 }
 
+/** The name of the app across all of the space, behind the notes. The version for testers always has it. */
+internal fun DrawScope.drawBigWatermark(text: TextMeasurer, color: Color = Palette.Ivory) {
+    fun look(size: Float) = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = size.toSp(), color = color.copy(alpha = 0.26f))
+    val probe = text.measure(BuildConfig.APP_NAME, look(100f), softWrap = false).size
+    val laid = text.measure(BuildConfig.APP_NAME, look(100f * minOf(size.width * 0.9f / probe.width, size.height * 0.9f / probe.height)), softWrap = false)
+    drawText(laid, topLeft = Offset((size.width - laid.size.width) / 2f, (size.height - laid.size.height) / 2f))
+}
+
+/** The same over a page of sheet music. */
+@Composable
+internal fun BigWatermark(modifier: Modifier, color: Color) {
+    val text = rememberTextMeasurer()
+    Canvas(modifier.testTag("watermark")) { drawBigWatermark(text, color) }
+}
+
 /** The watermark by itself, for the lower right corner of a page of sheet music. */
 @Composable
 internal fun Watermark(modifier: Modifier, color: Color) {

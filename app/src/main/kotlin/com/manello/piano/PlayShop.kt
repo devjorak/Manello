@@ -28,7 +28,7 @@ import kotlinx.coroutines.launch
  * Play remembers who paid. The app keeps the last answer, so that it also holds without a connection.
  */
 class PlayShop(context: Context, private val library: Library, private val scope: CoroutineScope, private val say: (String, String) -> Unit) : Shop {
-    override var isClean by mutableStateOf(library.isClean)
+    override var isClean by mutableStateOf(library.isClean && !BuildConfig.TESTER)
         private set
     override var price by mutableStateOf<String?>(null)
         private set
@@ -69,6 +69,7 @@ class PlayShop(context: Context, private val library: Library, private val scope
 
     /** Asks Play what was bought and what it costs. Called whenever the app comes into view. */
     fun refresh() {
+        if (BuildConfig.TESTER) return
         if (client.isReady) return look(false)
         if (isConnecting) return
         isConnecting = true

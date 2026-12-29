@@ -106,7 +106,7 @@ fun VideoPanel(
     val isFile = song.isFile
     var hasAbout by rememberSaveable { mutableStateOf(!isFile) }
     var wantsName by rememberSaveable { mutableStateOf(false) }
-    val hasName = onShop != null || wantsName
+    val hasName = onShop != null || BuildConfig.TESTER || wantsName
     var isSmooth by rememberSaveable { mutableStateOf(true) }
 
     val from = when (start) { Start.BEGINNING -> 0.0; Start.HERE -> now; Start.LOOP -> loop?.start ?: 0.0 }
@@ -142,7 +142,7 @@ fun VideoPanel(
                     if (hasTitle && song.about.isNotEmpty()) item { SwitchLine(if (isFile) "File name" else "Composer", "${song.about}, below the title", hasAbout) { hasAbout = it } }
                     item {
                         if (onShop != null) Way("Remove the watermark", "The name ${BuildConfig.APP_NAME} above the keys", Icons.Stars, onShop)
-                        else SwitchLine("Made with ${BuildConfig.APP_NAME}", "A small name above the keys", wantsName) { wantsName = it }
+                        else if (!BuildConfig.TESTER) SwitchLine("Made with ${BuildConfig.APP_NAME}", "A small name above the keys", wantsName) { wantsName = it }
                     }
                     item { SwitchLine("Extra smooth", "60 pictures a second, the most that TikTok and YouTube show. Without it, the video is ready in half the time", isSmooth) { isSmooth = it } }
                 }

@@ -25,6 +25,7 @@ import androidx.compose.ui.unit.Density
 import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.manello.piano.BuildConfig
 import com.manello.core.HandLook
 import com.manello.core.HandPose
 import com.manello.core.Keyboard
@@ -134,13 +135,14 @@ class VideoPicture(
         band(fallTop, keyTop.toFloat()) {
             drawStars(time, 0.8f)
             drawLanes(v)
+            if (plan.hasName && BuildConfig.TESTER) drawBigWatermark(measurer)
             drawKeyName(song.scene.keyAt(time), measurer)
             drawMist(song.scene, emptyList(), time, v, stage)
             drawFalling(song.scene, time, ahead, v, measurer, labels, stage)
             drawStrikes(song.scene, emptyList(), time, v, stage)
-            if (plan.hasName) drawWatermark(measurer, Offset(size.width - 16.dp.toPx(), size.height - 44.dp.toPx()), size = 20f)
+            if (plan.hasName && !BuildConfig.TESTER) drawWatermark(measurer, Offset(size.width - 16.dp.toPx(), size.height - 44.dp.toPx()), size = 20f)
         }
-        if (sheet != null) band(fallTop - sheetHeight, fallTop) { with(sheet) { draw(time) } }
+        if (sheet != null) inset(0f, fallTop - sheetHeight, 0f, size.height - fallTop) { with(sheet) { draw(time) } }
         band(keyTop.toFloat(), size.height) {
             drawKeyboard(song.scene, time, v, front(v), emptyMap(), emptyMap(), emptySet(), if (plan.hasHands) poses(time) else null, measurer, labels, emptyList(), stage)
         }

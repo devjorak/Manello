@@ -42,6 +42,7 @@ import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import com.manello.piano.BuildConfig
 import com.manello.core.Camera
 import com.manello.core.Duet
 import com.manello.core.Hand
@@ -173,12 +174,13 @@ fun Stage(
             val v = view(t)
             drawStars(t, 0.8f)
             drawLanes(v)
+            if (hasWatermark && BuildConfig.TESTER) drawBigWatermark(text)
             drawKeyName(scene.keyAt(t), text)
             drawMist(scene, trails(), t, v, look)
             drawFalling(scene, t, ahead, v, text, labels, look)
             drawRising(trails(), t, ahead, v, look)
             drawStrikes(scene, trails(), t, v, look)
-            if (hasWatermark) drawWatermark(text, Offset(size.width - 12.dp.toPx(), size.height - 40.dp.toPx()))
+            if (hasWatermark && !BuildConfig.TESTER) drawWatermark(text, Offset(size.width - 12.dp.toPx(), size.height - 40.dp.toPx()))
         }
 
         Canvas(Modifier.fillMaxWidth().height(keyHeight + handRoom).offset(y = top)) {
