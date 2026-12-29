@@ -1,0 +1,23 @@
+APP NAME
+Himanade
+
+SHORT DESCRIPTION (80 max)
+Falling notes, sheet music and 3D hands that show which finger to use.
+
+FULL DESCRIPTION
+Himanade shows you how to play the piano, one note at a time. The name joins himig (Filipino for melody), mano (Italian for hand) and kanade (from the Japanese word for playing music).
+
+• Falling notes and 3D hands that show the most efficient finger for every note
+• Sheet music with moving lights and chord names, or a plain white page
+• Open your own MIDI or MusicXML files
+• Hundreds of built-in classical pieces, plus original songs
+• Connect a piano with a cable or Bluetooth and let the song follow you
+• Tells you honestly if a piece can't be played with two hands
+• Set your hand size, your own note colours, hand styles and background
+• Make videos of your pieces for TikTok, Shorts, Instagram or YouTube
+• Write your playing down as sheet music
+
+No account needed.
+
+CONTACT / PRIVACY
+https://github.com/devjorak/himanade/blob/main/PRIVACY.md
