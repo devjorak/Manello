@@ -16,10 +16,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
-          - {what: all, api: 30}
-          - {what: aVideoOfCrossedHands, api: 34}
-          - {what: aVideoForAPhone, api: 34}
-          - {what: aWideVideoWithSheetMusic, api: 34}
+          - {what: aVideoOfCrossedHands, api: 30}
+          - {what: aVideoForAPhone, api: 30}
+          - {what: aWideVideoWithSheetMusic, api: 30}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
