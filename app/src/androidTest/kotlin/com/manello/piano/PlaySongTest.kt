@@ -99,6 +99,8 @@ class PlaySongTest {
         compose.runOnUiThread { model.open(Uri.fromFile(file)) }
         waitForVerdict("Possible")
         goHome()
+        // Further down on a small screen, so look for it.
+        compose.onNode(hasSetTextAction()).performTextReplacement("test chord")
         compose.waitUntilAtLeastOneExists(hasText("My test chord"), 5_000)
         assertEquals("My test chord", model.yours.first().title)
         compose.runOnUiThread { model.remove(model.yours.first().id) }
@@ -269,9 +271,12 @@ class PlaySongTest {
         }
     }
 
-    @Test fun aVideoForAPhone() = film("Midnight Carousel", "tall", VideoPlan(VideoShape.TALL, 0.0, 2.0), HandLook())
+    @Test fun aVideoForAPhone() = film("Midnight Carousel", "tall", VideoPlan(VideoShape.TALL, 0.0, 2.0, isSmooth = false), HandLook())
 
-    @Test fun aWideVideoWithSheetMusic() = film("Canon in D", "wide", VideoPlan(VideoShape.WIDE, 12.0, 14.0, hasSheet = true), HandLook(HandStyle.ANIME, 1))
+    @Test fun aWideVideoWithSheetMusic() = film("Canon in D", "wide", VideoPlan(VideoShape.WIDE, 12.0, 14.0, hasSheet = true, isSmooth = false), HandLook(HandStyle.ANIME, 1))
+
+    /** One hand passes over the other here and rises above the keys. */
+    @Test fun aVideoOfCrossedHands() = film("Consolation No. 3", "crossed", VideoPlan(VideoShape.TALL, 174.4, 176.4, isSmooth = false), HandLook())
 
     @Test fun playingBecomesSheetMusic() {
         compose.mainClock.autoAdvance = false

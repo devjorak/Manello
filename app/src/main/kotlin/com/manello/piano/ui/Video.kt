@@ -103,7 +103,7 @@ fun VideoPanel(
     var hasTitle by rememberSaveable { mutableStateOf(true) }
     var wantsName by rememberSaveable { mutableStateOf(false) }
     val hasName = onShop != null || wantsName
-    var isSmooth by rememberSaveable { mutableStateOf(false) }
+    var isSmooth by rememberSaveable { mutableStateOf(true) }
 
     val from = when (start) { Start.BEGINNING -> 0.0; Start.HERE -> now; Start.LOOP -> loop?.start ?: 0.0 }
     val to = if (start == Start.LOOP && loop != null) loop.endInclusive else if (length == 0) end else minOf(end, from + length * speed)
@@ -138,7 +138,7 @@ fun VideoPanel(
                         if (onShop != null) Way("Remove the watermark", "The name ${BuildConfig.APP_NAME} above the keys", Icons.Stars, onShop)
                         else SwitchLine("Made with ${BuildConfig.APP_NAME}", "A small name above the keys", wantsName) { wantsName = it }
                     }
-                    item { SwitchLine("Extra smooth", "60 pictures a second. Takes twice as long to make", isSmooth) { isSmooth = it } }
+                    item { SwitchLine("Extra smooth", "60 pictures a second, the most that TikTok and YouTube show. Without it, the video is ready in half the time", isSmooth) { isSmooth = it } }
                 }
             }
             val make: @Composable (Modifier) -> Unit = { modifier ->

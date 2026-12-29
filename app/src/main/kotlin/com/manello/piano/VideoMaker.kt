@@ -222,6 +222,7 @@ class VideoMaker(
         private val w = picture.width
         private val h = picture.height
         private val low = h - picture.keyTop
+        private val reach = h - picture.handTop
         private val stage = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888)
         private val numbers = Bitmap.createBitmap(w, low, Bitmap.Config.ARGB_8888)
         private val hands = HandsPainter(assets)
@@ -246,10 +247,10 @@ class VideoMaker(
             }
             // The hands are drawn twice as big, because a video has no other way to smooth their edges.
             GLES20.glBindTexture(GLES20.GL_TEXTURE_2D, textures[1])
-            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w * 2, low * 2, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
+            GLES20.glTexImage2D(GLES20.GL_TEXTURE_2D, 0, GLES20.GL_RGBA, w * 2, reach * 2, 0, GLES20.GL_RGBA, GLES20.GL_UNSIGNED_BYTE, null)
             GLES20.glGenRenderbuffers(1, depth, 0)
             GLES20.glBindRenderbuffer(GLES20.GL_RENDERBUFFER, depth[0])
-            GLES20.glRenderbufferStorage(GLES20.GL_RENDERBUFFER, GLES20.GL_DEPTH_COMPONENT16, w * 2, low * 2)
+            GLES20.glRenderbufferStorage(GLES20.GL_RENDERBUFFER, GLES20.GL_DEPTH_COMPONENT16, w * 2, reach * 2)
             GLES20.glGenFramebuffers(1, frameBuffer, 0)
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, frameBuffer[0])
             GLES20.glFramebufferTexture2D(GLES20.GL_FRAMEBUFFER, GLES20.GL_COLOR_ATTACHMENT0, GLES20.GL_TEXTURE_2D, textures[1], 0)
@@ -265,11 +266,11 @@ class VideoMaker(
                 picture.drawNumbers(numbers.asImageBitmap(), time)
                 upload(2, numbers)
                 GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, frameBuffer[0])
-                GLES20.glViewport(0, 0, w * 2, low * 2)
+                GLES20.glViewport(0, 0, w * 2, reach * 2)
                 GLES20.glClearColor(0f, 0f, 0f, 0f)
                 GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
                 val twice = com.manello.piano.ui.HandsFrame(frame.look, frame.left, frame.scaleX * 2, frame.scaleY * 2, frame.front * 2, frame.hands)
-                hands.draw(twice, w * 2, low * 2, since.toFloat())
+                hands.draw(twice, w * 2, reach * 2, since.toFloat())
             }
             GLES20.glBindFramebuffer(GLES20.GL_FRAMEBUFFER, 0)
             GLES20.glViewport(0, 0, w, h)
@@ -277,9 +278,8 @@ class VideoMaker(
             GLES20.glClear(GLES20.GL_COLOR_BUFFER_BIT)
             layer(0, 1f, 1f)
             if (frame != null) {
-                val top = -1 + 2f * low / h
-                layer(1, top, 0f)
-                layer(2, top, 1f)
+                layer(1, -1 + 2f * reach / h, 0f)
+                layer(2, -1 + 2f * low / h, 1f)
             }
             screen.show(nano)
         }

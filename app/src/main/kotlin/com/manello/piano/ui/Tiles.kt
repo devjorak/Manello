@@ -12,9 +12,12 @@ import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.LinearGradientShader
+import androidx.compose.ui.graphics.ShaderBrush
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
+import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
@@ -40,6 +43,23 @@ enum class TileStyle(
     CRYSTAL("Crystal", 0.7f, 0.9f, 1f),
     GLASS("Glass", 0.92f, 0f, 0.8f),
     NEON("Neon", 0.16f, 0f, 1f),
+}
+
+/** A gradient that is made once and used for every note that looks alike, instead of anew for every note in every picture. */
+private class Ready(private val made: Shader) : ShaderBrush() {
+    override fun createShader(size: Size) = made
+}
+
+private val gradients = ThreadLocal.withInitial {
+    object : LinkedHashMap<List<Number>, Ready>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<List<Number>, Ready>) = size > 160
+    }
+}
+
+/** From 0 to [length], to the right or down. [key] tells [stops] apart. */
+private inline fun gradient(vararg key: Number, length: Float, isDown: Boolean, stops: () -> Array<Pair<Float, Color>>): Brush = gradients.get()!!.getOrPut(key.asList() + length) {
+    val all = stops()
+    Ready(LinearGradientShader(Offset.Zero, if (isDown) Offset(0f, length) else Offset(length, 0f), all.map { it.second }, all.map { it.first }))
 }
 
 /** Width of a tile in millimetres of keyboard. Notes for black keys are narrower, but never thin. */
@@ -74,23 +94,24 @@ internal fun DrawScope.drawTile(style: TileStyle, color: Color, corner: Offset, 
     val base = if (style == TileStyle.GLASS || style == TileStyle.CRYSTAL) lerp(deep, color, (if (black) 0.25f else 0.62f) * if (style == TileStyle.CRYSTAL) 0.45f else 1f) else lerp(Color(0xFF070812), deep, if (black) 0.28f else 0.42f)
     drawRoundRect(base.copy(alpha = maxOf(0.8f, style.body)), corner, body, radius)
     val edge = color.copy(alpha = 0.55f * style.body + 0.12f)
-    drawRoundRect(
-        Brush.horizontalGradient(0f to edge, 0.3f to color.copy(alpha = 0.06f), 0.7f to color.copy(alpha = 0.03f), 1f to edge.copy(alpha = edge.alpha * 0.8f), startX = corner.x, endX = corner.x + w),
-        corner, body, radius,
-    )
+    val lit = gradient(1, style.ordinal, color.toArgb(), length = w, isDown = false) {
+        arrayOf(0f to edge, 0.3f to color.copy(alpha = 0.06f), 0.7f to color.copy(alpha = 0.03f), 1f to edge.copy(alpha = edge.alpha * 0.8f))
+    }
+    translate(corner.x, corner.y) { drawRoundRect(lit, Offset.Zero, body, radius) }
     if (heat > 0) drawRoundRect(color.copy(alpha = 0.22f * heat), corner, body, radius, blendMode = BlendMode.Plus)
     if (style.ornament > 0) drawOrnament(style, lerp(pale, Color.White, 0.5f * heat).copy(alpha = style.ornament * if (black) 0.88f else 1f), corner, body, radius.x, turn)
-    if (style == TileStyle.GLASS) drawRoundRect(
-        Brush.horizontalGradient(0f to Color.White.copy(alpha = 0.34f), 0.35f to Color.White.copy(alpha = 0.05f), 1f to Color.Black.copy(alpha = 0.18f), startX = corner.x, endX = corner.x + w), corner, body, radius,
-    )
+    if (style == TileStyle.GLASS) {
+        val gloss = gradient(2, length = w, isDown = false) { arrayOf(0f to Color.White.copy(alpha = 0.34f), 0.35f to Color.White.copy(alpha = 0.05f), 1f to Color.Black.copy(alpha = 0.18f)) }
+        translate(corner.x, corner.y) { drawRoundRect(gloss, Offset.Zero, body, radius) }
+    }
     if (heat > 0) {
         // The end on the keys melts into white light.
         val floor = corner.y + body.height
         val reach = maxOf(w, 12.dp.toPx()) * 3.4f
-        drawRoundRect(
-            Brush.verticalGradient(0f to Color.Transparent, 0.45f to pale.copy(alpha = 0.34f * heat), 0.8f to Color.White.copy(alpha = 0.86f * heat), 1f to Color.White.copy(alpha = heat), startY = floor - reach, endY = floor),
-            corner, body, radius,
-        )
+        val melt = gradient(3, pale.toArgb(), length = reach, isDown = true) {
+            arrayOf(0f to Color.Transparent, 0.45f to pale.copy(alpha = 0.34f), 0.8f to Color.White.copy(alpha = 0.86f), 1f to Color.White)
+        }
+        translate(corner.x, floor - reach) { drawRoundRect(melt, Offset(0f, reach - body.height), body, radius, heat) }
     }
     val line = maxOf(1.1.dp.toPx(), w * 0.055f) * if (rimColor != null) 1.6f else 1f
     val inset = line / 2

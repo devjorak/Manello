@@ -13,7 +13,7 @@ import java.text.Normalizer
 /** Without capitals and accents, so that "fur elise" finds "Für Elise". */
 fun plain(text: String) = Normalizer.normalize(text.trim().lowercase(), Normalizer.Form.NFD).filter { it.code < 0x300 || it.code > 0x36F }
 
-/** The pictures behind the music: scenes, composers, and one of the user's own. */
+/** The pictures behind the music: scenes, composers, and the user's own. */
 class Pictures(private val context: Context) {
     /** The middle of a face, and its height from hair to chin, as parts of the width and height of the picture. */
     class Face(val x: Float, val y: Float, val size: Float)
@@ -30,8 +30,8 @@ class Pictures(private val context: Context) {
     }
     private val scenes = all.filter { !it.isComposer }
 
-    private val own = File(context.filesDir, "background.jpg")
-    val hasOwn get() = own.exists()
+    /** Every photo of the user has a name of its own, so that no piece ever shows the photo of another. */
+    private fun file(id: String) = File(context.filesDir, if (id == OWN) "background.jpg" else "photo-${id.removePrefix("$OWN ")}.jpg")
 
     private val cache = object : LruCache<String, Bitmap>(48_000) {
         override fun sizeOf(key: String, value: Bitmap) = value.byteCount / 1024
@@ -49,8 +49,7 @@ class Pictures(private val context: Context) {
     fun behind(choice: String, song: String): String? = when (choice) {
         SKY -> null
         AUTO -> matching(song)
-        OWN -> if (hasOwn) OWN else null
-        else -> all.firstOrNull { it.id == choice }?.id
+        else -> if (isOwn(choice)) choice.takeIf { file(it).exists() } else all.firstOrNull { it.id == choice }?.id
     }
 
     fun cached(id: String, size: Int): Bitmap? = cache.get("$id $size")
@@ -58,7 +57,7 @@ class Pictures(private val context: Context) {
     /** Reads a picture at least [size] pixels wide, if it has that many. Slow, so not on the main thread. */
     fun load(id: String, size: Int): Bitmap? {
         cached(id, size)?.let { return it }
-        fun open() = if (id == OWN) own.inputStream() else context.assets.open("pictures/$id.jpg")
+        fun open() = if (isOwn(id)) file(id).inputStream() else context.assets.open("pictures/$id.jpg")
         return try {
             val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             open().use { BitmapFactory.decodeStream(it, null, bounds) }
@@ -72,8 +71,8 @@ class Pictures(private val context: Context) {
         }
     }
 
-    /** Keeps a copy of a photo the user picked, turned the right way up and no bigger than a screen. */
-    fun keepOwn(uri: Uri) {
+    /** Keeps a copy of a photo the user picked, turned the right way up and no bigger than a screen. Returns its id. */
+    fun keepOwn(uri: Uri): String {
         val source = context.contentResolver.openInputStream(uri)?.use { it.readBytes() } ?: throw IOException("No picture")
         val picture = if (android.os.Build.VERSION.SDK_INT >= 28) {
             ImageDecoder.decodeBitmap(ImageDecoder.createSource(java.nio.ByteBuffer.wrap(source))) { decoder, info, _ ->
@@ -92,8 +91,14 @@ class Pictures(private val context: Context) {
         }
         val fresh = File(context.filesDir, "background.new")
         fresh.outputStream().use { picture.compress(Bitmap.CompressFormat.JPEG, 88, it) }
-        fresh.renameTo(own)
-        cache.evictAll()
+        val id = "$OWN ${java.util.UUID.randomUUID()}"
+        if (!fresh.renameTo(file(id))) throw IOException("No room for the picture")
+        return id
+    }
+
+    /** Deletes a photo that nothing shows any more. */
+    fun forget(id: String) {
+        if (isOwn(id)) file(id).delete()
     }
 
     /** Where the pictures come from. */
@@ -104,6 +109,7 @@ class Pictures(private val context: Context) {
         const val AUTO = "auto"
         const val SKY = "sky"
         const val OWN = "own"
+        fun isOwn(id: String) = id == OWN || id.startsWith("$OWN ")
         private const val LARGEST = 2000
     }
 }

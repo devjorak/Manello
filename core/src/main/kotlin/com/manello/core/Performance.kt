@@ -1,7 +1,9 @@
 package com.manello.core
 
+import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.pow
+import kotlin.math.sin
 
 /**
  * Plays a score the way it asks to be played, and not like a machine: loudness marks and the hairpins between them,
@@ -290,6 +292,10 @@ class Performance(private val style: Style = Style()) {
         fun place(beat: Double) = leadBeats.binarySearch(beat).let { if (it >= 0) it else -it - 1 }
         val phrases = if (style.rubato > 0) phrases(song) else emptyList()
         val again = echoes(song, phrases, lead)
+        val sung = if (style.rubato > 0) singing(song, lead) else DoubleArray(song.notes.size)
+        // The lowest note of what goes along carries the harmony. Those above it only fill.
+        val floor = HashMap<Pair<Int, Long>, Int>()
+        if (style.rubato > 0) for (n in song.notes) if (!n.isGrace) floor.merge(staffOf(n) to Math.round(n.beat * 48), n.pitch, ::minOf)
 
         return song.notes.mapIndexed { i, n ->
             val staff = staffOf(n)
@@ -336,11 +342,44 @@ class Performance(private val style: Style = Style()) {
                 // A note from outside the key pulls at the ear.
                 if (!inKey(n.pitch, bar.fifths) && n.beats >= 0.5) v += 3
                 v += 2.5 * Chance.drift(n.beat, 5.0, 3 + staff)
+                v += sung[i]
+                if (staff == 1 && !leads[i] && !n.isGrace && style.tune == Tune.TOP) {
+                    val isBass = abs(into / pulse - Math.round(into / pulse)) < 0.02 && floor[1 to Math.round(n.beat * 48)] == n.pitch
+                    v += if (isBass) 3 + 2 * style.rubato else -2 * style.rubato
+                }
             }
             // No two strokes of a hand are quite the same.
             v += Chance.at(Math.round(n.beat * 48) * 128 + n.pitch, 5) * 3
             n.copy(velocity = Math.round(v).toInt().coerceIn(20, 124))
         }
+    }
+
+    /**
+     * What a singer does and a piano can't. A string fades from the moment it is struck, so a long note needs more
+     * at its start, and the next one joins where the sound has faded to. A note that leans on the one below it,
+     * like a sigh, is heavier than its answer.
+     */
+    private fun singing(song: Song, lead: List<Int>): DoubleArray {
+        val out = DoubleArray(song.notes.size)
+        val tune = lead.filter { !song.notes[it].isGrace }
+        for ((k, i) in tune.withIndex()) {
+            val n = song.notes[i]
+            val long = n.end - n.start
+            out[i] += (3.5 * (long - 0.7)).coerceIn(0.0, 5.0)
+            val j = tune.getOrNull(k + 1) ?: continue
+            val next = song.notes[j]
+            // Only notes that touch. After a rest the tune begins anew.
+            if (next.start - n.end > 0.06 || next.beat <= n.beat) continue
+            if (next.end - next.start < long * 0.8) out[j] -= (2.5 * (long - 0.7)).coerceIn(0.0, 5.0)
+            val bar = song.measures.at(n.beat)
+            val isStrong = abs((n.beat - bar.origin) - Math.round(n.beat - bar.origin)) < 0.02
+            if (n.pitch - next.pitch in 1..2 && isStrong && n.beats >= 0.5 && n.beats <= 2.01 && abs(next.beat - Math.round(next.beat)) > 0.02) {
+                out[i] += 2.5
+                out[j] -= 3.0
+            }
+        }
+        for (i in out.indices) out[i] *= 0.4 + 0.8 * style.rubato
+        return out
     }
 
     /** Phrases whose tune is the same as that of one shortly before. */
@@ -411,6 +450,12 @@ class Performance(private val style: Style = Style()) {
         val slurs = song.marks.filter { it.sort == Sort.SLUR && it.end > it.beat }.groupBy { it.staff }.mapValues { (_, list) -> list.sortedBy { it.beat } }
         val openings = phrases.map { Math.round(it.from * 48) }.toSet()
         val lean = DoubleArray(notes.size)
+        // In free music the tune floats over a steady left hand: it waits a little on its way up and hurries back.
+        val float = { beat: Double ->
+            val at = phrases.binarySearchBy(beat + 1e-3) { it.from }.let { if (it >= 0) it else -it - 2 }.coerceAtLeast(0)
+            val x = phrases[at].place(beat)
+            (style.rubato - 0.35).coerceAtLeast(0.0) * (0.034 * sin(2 * PI * x) + 0.016 * Chance.drift(beat, 3.0, 11))
+        }
         for ((place, chord) in chords) {
             val isAlone = chord.size == 1
             // Where a phrase begins, the bass may lead the tune in. Everywhere else the tune is first.
@@ -425,7 +470,9 @@ class Performance(private val style: Style = Style()) {
                         // The fingers of a chord land from the lowest to the highest.
                         if (mine.size > 2) t += (k - (mine.size - 1) / 2.0) * (0.002 + 0.003 * style.rubato)
                     }
-                    lean[i] = t.coerceIn(-0.035, 0.03)
+                    // The whole hand floats, so that its chords stay together.
+                    if (staff == 0 && style.tune == Tune.TOP) t += float(notes[i].beat)
+                    lean[i] = t.coerceIn(-0.045, 0.045)
                 }
             }
         }

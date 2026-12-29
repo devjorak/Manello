@@ -116,7 +116,7 @@ object Tunes {
         | F#5/2 E5 | D5/2 C#5 | B4/2 A4 | B4/2 C#5 | D5+F#4/4"""
 
     private val tunes = listOf(
-        Tune("canon", "Canon in D", "Pachelbel, easy", 72.0, 4, 4, 2, Style.FLOW, CANON_TUNE, List(6) { "D A | Bm F#m | G D | G A" }.joinToString(" | ") + " | D", isFull = false),
+        Tune("canon", "Canon in D, easy", "Pachelbel, easy", 72.0, 4, 4, 2, Style.FLOW, CANON_TUNE, List(6) { "D A | Bm F#m | G D | G A" }.joinToString(" | ") + " | D", isFull = false),
         Tune(
             "greensleeves", "Greensleeves", "English, traditional", 96.0, 6, 8, 0, Style.SIX,
             """C5/1 D5/0.5 E5/0.75 F5/0.25 E5/0.5 | D5/1 B4/0.5 G4/0.75 A4/0.25 B4/0.5 | C5/1 A4/0.5 A4/0.75 G#4/0.25 A4/0.5 | B4/1 G#4/0.5 E4/1 A4/0.5

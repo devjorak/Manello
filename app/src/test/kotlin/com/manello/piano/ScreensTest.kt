@@ -582,6 +582,7 @@ class ScreensTest {
         override fun changeHands(value: HandLook) { hands = value }
         override var picture by mutableStateOf(Pictures.AUTO)
         override var pictureStrength by mutableStateOf(0.5f)
+        override val pictureOf: String? = null
         override fun choosePicture(id: String) { picture = id }
         override fun changePictureStrength(value: Float) { pictureStrength = value }
         override fun pickPicture() = Unit

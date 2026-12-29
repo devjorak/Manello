@@ -50,7 +50,7 @@ data class VideoPlan(
     val hasTitle: Boolean = true,
     val hasName: Boolean = true,
     /** Sixty pictures a second instead of thirty. */
-    val isSmooth: Boolean = false,
+    val isSmooth: Boolean = true,
 )
 
 /** Draws the pictures of a video, all but the hands, which the graphics chip adds. */
@@ -86,19 +86,22 @@ class VideoPicture(
     /** The buttons and words of the sites cover the lowest part of an upright video. */
     private val margin = if (shape == VideoShape.TALL) h * 0.075f else 0f
 
-    /** Where the keys begin. The hands are drawn from here to the bottom. */
+    /** Where the keys begin. */
     val keyTop = Math.round(h - margin - handRoom - keyHeight)
+
+    /** The hands are drawn from here to the bottom. One that passes over the other rises above the keys. */
+    val handTop = maxOf(0, keyTop - Math.round(keyHeight * HAND_REACH))
 
     private fun view(time: Double) = song.scene.camera.viewAt(time, minWidth)
     private fun front(view: Pair<Double, Double>) = minOf(keyHeight, (w / view.second * KEY_LENGTH).toFloat())
     private fun poses(time: Double): List<HandPose> = if (plan.hasHands) song.scene.hands(time) else emptyList()
 
-    /** The hands for the space below [keyTop], or null without hands. */
+    /** The hands for the space below [handTop], or null without hands. */
     fun hands(time: Double): HandsFrame? {
         if (!plan.hasHands) return null
         val v = view(time)
         val front = front(v)
-        return HandsFrame(look, v.first.toFloat(), (w / v.second).toFloat(), front / KEY_LENGTH.toFloat(), front, poses(time).map { shape(it, stage.colours) })
+        return HandsFrame(look, v.first.toFloat(), (w / v.second).toFloat(), front / KEY_LENGTH.toFloat(), front + (keyTop - handTop), poses(time).map { shape(it, stage.colours) })
     }
 
     private val scope = CanvasDrawScope()

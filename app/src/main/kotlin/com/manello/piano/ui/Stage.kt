@@ -23,7 +23,7 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
@@ -168,16 +168,7 @@ fun Stage(
         val now by rememberUpdatedState(time)
         val seek by rememberUpdatedState(onSeek)
         val touch by rememberUpdatedState(onNote)
-        Canvas(
-            Modifier.fillMaxWidth().height(top).clipToBounds().testTag("falling").pointerInput(scene, ahead) {
-                detectVerticalDragGestures { change, dy ->
-                    change.consume()
-                    seek(now() + dy / size.height * ahead)
-                }
-            }.pointerInput(scene, ahead, onNote != null) {
-                if (onNote != null) detectTapGestures { at -> noteAt(scene, now(), ahead, view(now()), at, size.width.toFloat(), size.height.toFloat(), 14.dp.toPx())?.let { touch?.invoke(it) } }
-            },
-        ) {
+        Canvas(Modifier.fillMaxWidth().height(top).clipToBounds()) {
             val t = time()
             val v = view(t)
             drawStars(t, 0.8f)
@@ -199,13 +190,16 @@ fun Stage(
         if (hands != null) {
             val poses by rememberUpdatedState(hands)
             val skin = LocalHandLook.current
+            // A hand that passes over the other rises above the far end of the keys.
+            val above = minOf(keyHeight * HAND_REACH, top)
+            val abovePx = with(density) { above.toPx() }
             AndroidView(
-                ::HandsView, Modifier.fillMaxWidth().height(keyHeight + handRoom).offset(y = top),
+                ::HandsView, Modifier.fillMaxWidth().height(keyHeight + handRoom + above).offset(y = top - above),
                 // Runs again whenever the time it reads moves on.
                 update = { layer ->
                     val v = view(time())
                     val front = frontAt(v)
-                    layer.show(HandsFrame(skin, v.first.toFloat(), (widthPx / v.second).toFloat(), front / KEY_LENGTH.toFloat(), front, poses().map { shape(it, look.colours) }))
+                    layer.show(HandsFrame(skin, v.first.toFloat(), (widthPx / v.second).toFloat(), front / KEY_LENGTH.toFloat(), front + abovePx, poses().map { shape(it, look.colours) }))
                 },
             )
             Canvas(Modifier.fillMaxWidth().height(keyHeight + handRoom).offset(y = top)) {
@@ -213,6 +207,18 @@ fun Stage(
                 drawFingerNumbers(poses(), v, frontAt(v), text, look.colours)
             }
         }
+
+        // Above the hands, which would keep every touch to themselves.
+        Box(
+            Modifier.fillMaxWidth().height(top).testTag("falling").pointerInput(scene, ahead) {
+                detectVerticalDragGestures { change, dy ->
+                    change.consume()
+                    seek(now() + dy / size.height * ahead)
+                }
+            }.pointerInput(scene, ahead, onNote != null) {
+                if (onNote != null) detectTapGestures { at -> noteAt(scene, now(), ahead, view(now()), at, size.width.toFloat(), size.height.toFloat(), 14.dp.toPx())?.let { touch?.invoke(it) } }
+            },
+        )
 
         val press by rememberUpdatedState(onPress)
         val lift by rememberUpdatedState(onLift)
@@ -265,6 +271,9 @@ internal fun shape(pose: HandPose, colours: NoteColours): HandsFrame.Shape {
 
 /** Length of a white key in millimetres. */
 internal const val KEY_LENGTH = 150.0
+
+/** How far hands may reach past the far end of the keys, as a part of the length of a key. The highest crossing in the library needs 0.68. */
+internal const val HAND_REACH = 0.75f
 
 private fun keyboardHeight(available: Dp, big: Boolean): Dp =
     (available * if (big) 0.4f else 0.3f).coerceIn(72.dp, if (big) 230.dp else 170.dp)
@@ -411,7 +420,10 @@ internal fun DrawScope.drawKeyboard(
     scene.forEachBetween(time, time) { n ->
         if (n.note.start > time || n.releaseAt <= time) return@forEachBetween
         // A key that only the pedal holds is back up, and glows faintly.
-        val isDown = hands?.firstOrNull { it.hand == n.hand }?.pressed?.getOrNull(n.finger - 1) != false
+        val hand = hands?.firstOrNull { it.hand == n.hand }
+        val f = n.finger - 1
+        // The finger may be on another key by now.
+        val isDown = hand == null || f !in hand.pressed.indices || hand.pressed[f] && Math.abs(hand.x(f) - Keyboard.x(n.note.pitch)) < Keyboard.WHITE_WIDTH * 0.75
         pressed[n.note.pitch] = if (isDown) look.colours.of(n.hand) else lerp(if (Keyboard.isBlack(n.note.pitch)) BLACK else WHITE, look.colours.of(n.hand), 0.3f)
     }
     for (p in wanted) if (p !in pressed) pressed[p] = lerp(if (Keyboard.isBlack(p)) BLACK else WHITE, hint(scene, p, time, look.colours), 0.5f)
@@ -419,7 +431,11 @@ internal fun DrawScope.drawKeyboard(
     for ((p, h) in held) pressed[p] = look.colours.of(h.hand)
 
     drawRect(Color.Black, size = Size(size.width, height))
-    for (black in listOf(false, true)) for (p in Keyboard.LOWEST..Keyboard.HIGHEST) {
+    // Keys at rest look alike, so they share their colours.
+    val ivory = Brush.verticalGradient(0f to lerp(WHITE, Color.Black, 0.16f), 0.35f to WHITE, 0.95f to WHITE, 1f to lerp(WHITE, Color.Black, 0.18f), endY = height)
+    val ebony = Brush.verticalGradient(listOf(Color(0xFF23262F), Color(0xFF454A58)), endY = height * BLACK_LENGTH * 0.9f)
+    // The far ends of the keys are round as well, but out of sight.
+    clipRect(bottom = height) { for (black in listOf(false, true)) for (p in Keyboard.LOWEST..Keyboard.HIGHEST) {
         if (Keyboard.isBlack(p) != black) continue
         val w = (if (black) Keyboard.BLACK_WIDTH else Keyboard.WHITE_WIDTH - 1.0).toFloat() * scale
         val x = ((Keyboard.x(p) - view.first) * scale).toFloat() - w / 2
@@ -427,23 +443,19 @@ internal fun DrawScope.drawKeyboard(
         val h = if (black) height * BLACK_LENGTH else height
         val color = pressed[p]
         val radius = CornerRadius(w * 0.14f)
-        val body = Path().apply {
-            addRoundRect(
-                androidx.compose.ui.geometry.RoundRect(x, 0f, x + w, h, CornerRadius.Zero, CornerRadius.Zero, radius, radius),
-            )
-        }
+        val corner = Offset(x, -radius.x)
+        val body = Size(w, h + radius.x)
         if (black) {
             // Black keys stand up: a shadow beside them, lit sides, and a shiny top that ends before the front.
             if (color == null) drawRect(Color.Black.copy(alpha = 0.22f), Offset(x + w, 0f), Size(w * 0.22f, h * 0.97f))
-            drawPath(body, color?.let { lerp(deep(it), Color.Black, 0.45f) } ?: BLACK)
-            val top = color?.let { listOf(deep(it), lerp(deep(it), it, 0.6f)) } ?: listOf(Color(0xFF23262F), Color(0xFF454A58))
+            drawRoundRect(color?.let { lerp(deep(it), Color.Black, 0.45f) } ?: BLACK, corner, body, radius)
             val end = h * if (color == null) 0.9f else 0.95f
-            drawRoundRect(Brush.verticalGradient(top, endY = end), Offset(x + w * 0.14f, 0f), Size(w * 0.72f, end), radius)
+            drawRoundRect(color?.let { Brush.verticalGradient(listOf(deep(it), lerp(deep(it), it, 0.6f)), endY = end) } ?: ebony, Offset(x + w * 0.14f, 0f), Size(w * 0.72f, end), radius)
         } else {
-            if (color == null) drawPath(body, Brush.verticalGradient(0f to lerp(WHITE, Color.Black, 0.16f), 0.35f to WHITE, 0.95f to WHITE, 1f to lerp(WHITE, Color.Black, 0.18f), endY = h))
+            if (color == null) drawRoundRect(ivory, corner, body, radius)
             else {
                 // A key that is down is lower than its neighbours. They cast a shadow on it, and its front edge is out of sight.
-                drawPath(body, Brush.verticalGradient(0f to lerp(deep(color), color, 0.35f), 0.55f to color, 1f to lerp(color, Color.White, 0.18f), endY = h))
+                drawRoundRect(Brush.verticalGradient(0f to lerp(deep(color), color, 0.35f), 0.55f to color, 1f to lerp(color, Color.White, 0.18f), endY = h), corner, body, radius)
                 val shade = w * 0.2f
                 drawRect(Brush.horizontalGradient(listOf(Color.Black.copy(alpha = 0.42f), Color.Transparent), x, x + shade), Offset(x, 0f), Size(shade, h))
                 drawRect(Brush.horizontalGradient(listOf(Color.Transparent, Color.Black.copy(alpha = 0.28f)), x + w - shade, x + w), Offset(x + w - shade, 0f), Size(shade, h))
@@ -455,7 +467,7 @@ internal fun DrawScope.drawKeyboard(
                 label(text, name, Offset(x + w / 2, h - w * 0.45f), minOf(w * 0.84f / maxOf(1.6f, wide(name)), 13.dp.toPx()), Palette.Ink.copy(alpha = strength))
             }
         }
-    }
+    } }
     drawRect(Brush.verticalGradient(listOf(Color.Black.copy(alpha = 0.5f), Color.Transparent), endY = height * 0.14f), size = Size(size.width, height * 0.14f))
     drawStrikeLight(scene, trails, time, view, height, look)
     // The strip of felt where keys meet the piano.

@@ -47,6 +47,14 @@ class Library(private val context: Context) {
     var picture: String
         get() = settings.getString("picture", null) ?: Pictures.AUTO
         set(value) = settings.edit().putString("picture", value).apply()
+
+    /** The picture the user gave one piece, or null when it has none of its own. */
+    fun pictureOf(id: String): String? = pieces.getString("picture $id", null)
+    fun givePicture(id: String, picture: String?) = pieces.edit().putString("picture $id", picture).apply()
+
+    /** Every piece with a picture of its own. */
+    val ownPictures: Map<String, String> get() = pieces.all.filterKeys { it.startsWith("picture ") }.entries.associate { (key, value) -> key.removePrefix("picture ") to value.toString() }
+
     var pictureStrength: Float
         get() = settings.getFloat("pictureStrength", 0.55f)
         set(value) = settings.edit().putFloat("pictureStrength", value).apply()
