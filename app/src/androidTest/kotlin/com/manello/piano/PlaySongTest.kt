@@ -147,6 +147,14 @@ class PlaySongTest {
     }
 
     /** Goes to a place that the computer that runs the tests can read. */
+    /** Writes a small copy into the log: a newer Android lets nobody read the files of an app from outside. */
+    private fun keep(name: String, frame: Bitmap) {
+        val part = 720.0 / maxOf(frame.width, frame.height)
+        val small = Bitmap.createScaledBitmap(frame, (frame.width * part).toInt(), (frame.height * part).toInt(), true)
+        val bytes = java.io.ByteArrayOutputStream().also { small.compress(Bitmap.CompressFormat.JPEG, 80, it) }.toByteArray()
+        android.util.Base64.encodeToString(bytes, android.util.Base64.NO_WRAP).chunked(3000).forEach { Log.i("Manello", "PIC $name $it") }
+    }
+
     private fun picture(name: String) {
         runUntil(1) { false }
         InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("screencap -p /sdcard/$name.png")
@@ -252,17 +260,13 @@ class PlaySongTest {
         val length = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toInt() / 1000.0
         assertEquals(plan.to - plan.from + VideoMaker.LEAD + VideoMaker.CUT_TAIL, length, 0.3)
         assertEquals("yes", reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO))
-        val folder = compose.activity.getExternalFilesDir(null)!!
         for ((i, at) in listOf(0.8, 2.6).withIndex()) {
             val frame = reader.getFrameAtTime((at * 1e6).toLong(), MediaMetadataRetriever.OPTION_CLOSEST)!!
             Log.i("Manello", "Film $name is ${frame.width} by ${frame.height}, $length s, ${file.length() / 1000} kB")
             assertEquals(plan.shape.width / plan.shape.height.toDouble(), frame.width / frame.height.toDouble(), 0.01)
+            keep("film-$name-$i.png", frame)
             // The hands are there, with their skin.
             assertTrue("no picture", (0 until 200).map { frame.getPixel(frame.width * it / 200, frame.height * 8 / 10) }.toSet().size > 20)
-            val shot = File(folder, "shot.png")
-            shot.outputStream().use { frame.compress(Bitmap.CompressFormat.PNG, 100, it) }
-            InstrumentationRegistry.getInstrumentation().uiAutomation.executeShellCommand("cp ${shot.path} /sdcard/film-$name-$i.png")
-                .let { android.os.ParcelFileDescriptor.AutoCloseInputStream(it).use { out -> out.readBytes() } }
         }
         reader.release()
         compose.runOnUiThread {
