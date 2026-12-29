@@ -34,7 +34,7 @@ class PlayShop(context: Context, private val library: Library, private val scope
         private set
 
     /** A build for trying things out has no shop behind it, so it can pretend. */
-    override val isTrial get() = BuildConfig.DEBUG && product == null
+    override val isTrial get() = BuildConfig.TRIAL && product == null
 
     private var product by mutableStateOf<ProductDetails?>(null)
     private var isConnecting = false
