@@ -15,13 +15,8 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        ref: [87cba2e, 86bae11, 7e39f98, d04e750, 3274a07, 242d470]
-        part: [all]
-        include:
-          - {ref: 242d470, part: no-unpack}
-          - {ref: 242d470, part: no-hands}
-          - {ref: 242d470, part: no-tiles}
-          - {ref: 242d470, part: no-ornament}
+        ref: [242d470]
+        part: [all, no-halo, halo-over, no-rim, no-heat, no-edge, no-tiles]
     steps:
       - uses: actions/checkout@v4
         with: {fetch-depth: 0}
@@ -39,6 +34,7 @@ jobs:
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
+      - run: sudo apt-get install -y -q gdb | tail -1
       - run: ./gradlew -q :app:assembleDebug :app:assembleDebugAndroidTest
       - uses: reactivecircus/android-emulator-runner@v2
         with:
