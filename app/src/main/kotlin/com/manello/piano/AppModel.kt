@@ -49,6 +49,8 @@ import com.manello.piano.ui.Transport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.async
+import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
@@ -383,14 +385,13 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         if (isFollowing) startFollower(fresh)
     }
 
-    private fun show(title: String, analysis: com.manello.core.Analysis, about: String, others: List<com.manello.core.Note>, own: Set<Int>): LoadedSong {
+    /** Everything the screen needs. The sheet and the hands are the long part, and neither needs the other. */
+    private suspend fun show(title: String, analysis: com.manello.core.Analysis, about: String, others: List<com.manello.core.Note>, own: Set<Int>): LoadedSong = coroutineScope {
         val notes = analysis.fingering.notes
         val song = analysis.song
-        return LoadedSong(
-            title, analysis, Engraver.engrave(song, notes),
-            StageScene(notes, song.duration, analysis.handSize, own, { (song.measures.getOrNull(song.measureAt(it.start) - 1)?.fifths ?: 0) < 0 }, song.keySpans()),
-            about, others, own,
-        )
+        val sheet = async { Engraver.engrave(song, notes) }
+        val stage = StageScene(notes, song.duration, analysis.handSize, own, { (song.measures.getOrNull(song.measureAt(it.start) - 1)?.fifths ?: 0) < 0 }, song.keySpans())
+        LoadedSong(title, analysis, sheet.await(), stage, about, others, own)
     }
 
     override var isCounting by mutableStateOf(false)
@@ -431,8 +432,10 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         screen = Screen.Working(title)
         work = viewModelScope.launch {
             audio.isWaiting = true
+            val began = System.nanoTime()
             try {
                 block()
+                Log.i("Manello", "$title was ready after ${(System.nanoTime() - began) / 1_000_000} ms")
             } catch (cancelled: CancellationException) {
                 throw cancelled
             } catch (e: SongFormatException) {

@@ -71,26 +71,34 @@ class MidiPianos(context: Context, private val listener: Listener) {
         // An "output" port is one that the piano sends on.
         if (!started || info.outputPortCount == 0 || info.id in open) return
         open[info.id] = null
-        manager?.openDevice(info, { device ->
-            if (device == null) {
-                Log.w("Manello", "Could not open ${name(info)}")
-                open.remove(info.id)
-            } else if (!started || info.id !in open) {
-                shut(device)
-            } else {
-                val streams = info.ports.filter { it.type == MidiDeviceInfo.PortInfo.TYPE_OUTPUT }.mapNotNull { port ->
-                    val stream = MidiStream(listener::onKey, listener::onPedal)
-                    val from = device.openOutputPort(port.portNumber) ?: return@mapNotNull null
-                    from.connect(object : MidiReceiver() {
-                        override fun onSend(data: ByteArray, offset: Int, count: Int, timestamp: Long) = stream.receive(data, offset, count)
-                    })
-                    stream
-                }
-                // Another app may use the way to the piano already. Listening still works then.
-                open[info.id] = Open(device, streams, if (info.inputPortCount > 0) device.openInputPort(0) else null)
+        try {
+            manager?.openDevice(info, { opened(info, it) }, main)
+        } catch (gone: RuntimeException) {
+            // Pulled out in the same moment. The phone still told us about it, but it is no longer there.
+            Log.w("Manello", "${name(info)} is gone already", gone)
+            open.remove(info.id)
+        }
+    }
+
+    private fun opened(info: MidiDeviceInfo, device: MidiDevice?) {
+        if (device == null) {
+            Log.w("Manello", "Could not open ${name(info)}")
+            open.remove(info.id)
+        } else if (!started || info.id !in open) {
+            shut(device)
+        } else {
+            val streams = info.ports.filter { it.type == MidiDeviceInfo.PortInfo.TYPE_OUTPUT }.mapNotNull { port ->
+                val stream = MidiStream(listener::onKey, listener::onPedal)
+                val from = device.openOutputPort(port.portNumber) ?: return@mapNotNull null
+                from.connect(object : MidiReceiver() {
+                    override fun onSend(data: ByteArray, offset: Int, count: Int, timestamp: Long) = stream.receive(data, offset, count)
+                })
+                stream
             }
-            tell()
-        }, main)
+            // Another app may use the way to the piano already. Listening still works then.
+            open[info.id] = Open(device, streams, if (info.inputPortCount > 0) device.openInputPort(0) else null)
+        }
+        tell()
     }
 
     /** Whether a connected piano can play by itself. */

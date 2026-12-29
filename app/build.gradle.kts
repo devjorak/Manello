@@ -26,6 +26,7 @@ android {
         versionName = "1.5"
         resValue("string", "app_name", appName)
         buildConfigField("String", "APP_NAME", "\"$appName\"")
+        buildConfigField("boolean", "TRIAL", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
 
@@ -45,6 +46,16 @@ android {
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
             signingConfig = signingConfigs.findByName("release")
         }
+        debug { buildConfigField("boolean", "TRIAL", "true") }
+        // To try on a phone: as fast as the one on Google Play, which a debug build is not, and nothing has to be bought.
+        create("trial") {
+            initWith(getByName("release"))
+            isMinifyEnabled = false
+            isShrinkResources = false
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+            buildConfigField("boolean", "TRIAL", "true")
+        }
     }
 
     compileOptions {
@@ -57,6 +68,9 @@ android {
         buildConfig = true
         resValues = true
     }
+
+    // "-Ptrial" runs the tests on a phone with the trial build.
+    if (project.hasProperty("trial")) testBuildType = "trial"
 
     testOptions { unitTests.isIncludeAndroidResources = true }
 
@@ -81,6 +95,7 @@ dependencies {
     testImplementation(platform(libs.compose.bom))
     testImplementation(libs.compose.ui.test)
     debugImplementation(libs.compose.ui.test.manifest)
+    if (project.hasProperty("trial")) "trialImplementation"(libs.compose.ui.test.manifest)
 
     androidTestImplementation(platform(libs.compose.bom))
     androidTestImplementation(libs.compose.ui.test)
