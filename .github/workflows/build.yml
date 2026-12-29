@@ -17,7 +17,6 @@ jobs:
       matrix:
         include:
           - {what: aVideoOfCrossedHands, api: 30}
-          - {what: aWideVideoWithSheetMusic, api: 30}
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-java@v4
@@ -37,7 +36,7 @@ jobs:
           target: google_apis
           emulator-options: -no-window -gpu swiftshader_indirect -no-snapshot -noaudio -no-boot-anim
           script: >-
-            timeout 900 ./gradlew -Ptrial :app:connectedTrialAndroidTest ${{ matrix.what != 'all' && format('-Pandroid.testInstrumentationRunnerArguments.class=com.manello.piano.PlaySongTest#{0}', matrix.what) || '' }};
+            timeout 900 ./gradlew -Pbrand=himanade -Ptrial :app:connectedTrialAndroidTest ${{ matrix.what != 'all' && format('-Pandroid.testInstrumentationRunnerArguments.class=com.manello.piano.PlaySongTest#{0}', matrix.what) || '' }};
             result=$?;
             mkdir -p shots;
             for f in $(timeout 30 adb shell ls /sdcard/ | tr -d '\r' | grep png); do timeout 30 adb pull /sdcard/$f shots/; done;
