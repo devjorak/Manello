@@ -60,7 +60,7 @@ The button with the brush opens five pages:
 
 ## The watermark
 
-The app writes its name on the picture of a piece and into videos until the user buys "Remove the watermark", a one-time purchase through Google Play Billing (`PlayShop.kt`). For this to work, create a one-time product with the id `remove_watermark` in the Play Console, set its price and activate it. Purchases can only be tried in a build that came from Play, such as one on the internal testing track, with your account as a licence tester. A debug build without the product can switch the watermark on and off for free.
+The app writes its name on the picture of a piece and into videos until the user buys "Remove the watermark", a one-time purchase through Google Play Billing (`PlayShop.kt`). For this to work, create a one-time product with the id `remove_watermark` in the Play Console, set its price and activate it. Purchases can only be tried in a build that came from Play, such as one on the internal testing track, with your account as a licence tester. A debug or trial build without the product can switch the watermark on and off for free.
 
 ## The name
 
@@ -86,6 +86,8 @@ The comfort weights in `Hands.kt` were learned from about 6,800 finger numbers t
 - `tools/icon`: renders the app icon in Blender.
 - `tools/pictures`: draws the concert hall, candlelight and moonlight pictures in Blender, and prepares the portraits of the composers.
 - `tools/songs`: turns LilyPond's MIDI output into the songs of the app.
+
+`./gradlew :app:assembleTrial` makes an APK to try on a phone. It is much faster than a debug build, which Android runs without its usual speed-ups.
 
 `./gradlew :core:test :app:testDebugUnitTest` runs the tests. The app tests also save pictures of every screen in `app/build/screens`.
 

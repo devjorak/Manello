@@ -19,11 +19,15 @@ jobs:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
-      - run: ./gradlew :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleDebug :app:bundleRelease
+      - uses: actions/cache@v4
+        with:
+          path: ~/.m2/repository/org/robolectric
+          key: robolectric-${{ hashFiles('gradle/libs.versions.toml') }}
+      - run: ./gradlew :core:test :app:testDebugUnitTest :app:lintDebug :app:assembleTrial :app:bundleRelease
       - uses: actions/upload-artifact@v4
         with:
           name: manello-app
-          path: app/build/outputs/apk/debug/app-debug.apk
+          path: app/build/outputs/apk/trial/app-trial.apk
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -50,8 +54,10 @@ jobs:
           api-level: 34
           arch: x86_64
           target: google_apis
+          # The program of the virtual phone breaks down in its usual driver, "swiftshader_indirect", when it has a lot to draw.
+          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim
           script: >-
-            ./gradlew :app:connectedDebugAndroidTest;
+            ./gradlew -Ptrial :app:connectedTrialAndroidTest;
             result=$?;
             mkdir -p shots;
             for f in $(adb shell ls /sdcard/ | tr -d '\r' | grep png); do adb pull /sdcard/$f shots/; done;
