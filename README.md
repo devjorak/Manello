@@ -101,7 +101,7 @@ Play asks for a privacy policy link. [PRIVACY.md](PRIVACY.md) is written for tha
 
 ## Credits
 
-- Piano sound: a Steinway B from the [Versilian Community Sample Library](https://github.com/sgossner/VCSL), CC0. `tools/sounds/pack.py` prepares the recordings
+- Piano sound: a Steinway B from the [Versilian Community Sample Library](https://github.com/sgossner/VCSL), CC0. `tools/sounds/pack.py` and `first.py` prepare the recordings
 - Music: typeset by volunteers of the [Mutopia Project](https://www.mutopiaproject.org) and by [Noctave](https://noctavepiano.com), mostly CC0, some CC BY and CC BY-SA. `tools/songs/catalog.tsv` names the typesetter and licence of every piece. The song files marked CC BY-SA stay under that licence.
 - Music symbols: [Bravura](https://github.com/steinbergmedia/bravura) by Steinberg, [SIL Open Font License](app/src/main/assets/fonts/Bravura-OFL.txt)
 - Portraits of composers: paintings, drawings and photographs in the public domain, from Wikimedia Commons. `tools/pictures/portraits.tsv` lists each one with its artist and page.

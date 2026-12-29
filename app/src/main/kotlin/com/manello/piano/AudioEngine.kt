@@ -82,7 +82,7 @@ class AudioEngine(private val context: Context) {
         }
         var samples = open(file)
         if (samples == null) {
-            val few = some(QUICK, cancelled)
+            val few = first() ?: some(QUICK, cancelled)
             if (cancelled()) return
             play(few)
             Log.i("Manello", "Loaded the first ${few.size} sounds in ${(System.nanoTime() - began) / 1_000_000} ms")
@@ -107,14 +107,7 @@ class AudioEngine(private val context: Context) {
         if (!file.exists()) return null
         try {
             val all = RandomAccessFile(file, "r").use { it.channel.map(FileChannel.MapMode.READ_ONLY, 0, it.length()) }
-            all.order(ByteOrder.nativeOrder())
-            val samples = List(all.getInt(0)) { i ->
-                val at = 4 + i * 20
-                val from = all.getInt(at + 12)
-                val part = all.duplicate()
-                part.position(from).limit(from + all.getInt(at + 16))
-                Sample(all.getInt(at), all.getInt(at + 8), part.slice().order(ByteOrder.nativeOrder()).asShortBuffer(), 2, all.getInt(at + 4))
-            }
+            val samples = cut(all)
             if (samples.isNotEmpty()) {
                 mapped = all
                 return samples
@@ -128,6 +121,27 @@ class AudioEngine(private val context: Context) {
         return null
     }
 
+    /** The recordings in [all]: how many, then key, strength, rate, start and length of each, then the sounds. */
+    private fun cut(all: ByteBuffer): List<Sample> {
+        all.order(ByteOrder.LITTLE_ENDIAN)
+        return List(all.getInt(0)) { i ->
+            val at = 4 + i * 20
+            val from = all.getInt(at + 12)
+            val part = all.duplicate()
+            part.limit(from + all.getInt(at + 16)).position(from)
+            Sample(all.getInt(at), all.getInt(at + 8), part.slice().order(ByteOrder.LITTLE_ENDIAN).asShortBuffer(), 2, all.getInt(at + 4))
+        }
+    }
+
+    /** A few short recordings that need no unpacking. */
+    private fun first(): List<Sample>? = try {
+        val bytes = context.assets.open("$FOLDER/first.pcm").use { it.readBytes() }
+        cut(ByteBuffer.allocateDirect(bytes.size).put(bytes)).ifEmpty { null }
+    } catch (e: IOException) {
+        Log.w("Manello", "The first sounds are missing", e)
+        null
+    }
+
     private fun names() = context.assets.list(FOLDER).orEmpty().filter { it.endsWith(".ogg") }
 
     /** Every recording one after the other in one file, with a list of them in front. */
@@ -136,8 +150,9 @@ class AudioEngine(private val context: Context) {
         val part = File(file.path + ".part")
         file.parentFile?.listFiles { f -> f.name.endsWith(".pcm") || f.name.endsWith(".pcm.part") }?.forEach { it.delete() }
         var end = 4 + names.size * 20
-        val list = ByteBuffer.allocate(end).order(ByteOrder.nativeOrder()).putInt(names.size)
-        val pool = Executors.newFixedThreadPool(2) { Thread(it, "unpacking").apply { priority = Thread.MIN_PRIORITY } }
+        val list = ByteBuffer.allocate(end).order(ByteOrder.LITTLE_ENDIAN).putInt(names.size)
+        // One at a time: the phone's decoder doesn't run at the low priority of this thread.
+        val pool = Executors.newSingleThreadExecutor { Thread(it, "unpacking").apply { priority = Thread.MIN_PRIORITY } }
         try {
             RandomAccessFile(part, "rw").use { out ->
                 names.map { name ->
