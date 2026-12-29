@@ -393,8 +393,9 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         val notes = analysis.fingering.notes
         val song = analysis.song
         val sheet = async { Engraver.engrave(song, notes) }
+        val plain = if (library.stage.hasFingers) null else async { Engraver.engrave(song, notes, hasFingers = false) }
         val stage = StageScene(notes, song.duration, analysis.handSize, own, { (song.measures.getOrNull(song.measureAt(it.start) - 1)?.fifths ?: 0) < 0 }, song.keySpans())
-        LoadedSong(title, analysis, sheet.await(), stage, about, others, own)
+        LoadedSong(title, analysis, sheet.await(), stage, about, others, own, plain?.await())
     }
 
     override var isCounting by mutableStateOf(false)

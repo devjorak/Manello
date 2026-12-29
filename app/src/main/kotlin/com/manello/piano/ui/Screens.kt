@@ -52,6 +52,10 @@ import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
+import com.manello.core.Engraver
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -95,9 +99,13 @@ class LoadedSong(
     val others: List<Note> = emptyList(),
     /** Notes whose finger the user chose, by index in the fingering. */
     val own: Set<Int> = emptySet(),
+    plain: Score? = null,
 ) {
     /** Whether [about] is only the name of the file, because nobody knows more. */
     val isFile get() = about.substringAfterLast('.', "").lowercase() in setOf("mid", "midi", "kar", "mxl", "musicxml", "xml")
+
+    /** The sheet without finger numbers, which leaves more room for the notes. Takes a moment the first time. */
+    val plain by lazy { plain ?: Engraver.engrave(analysis.song, analysis.fingering.notes, hasFingers = false) }
 
     /** Beats a minute at the original tempo: what most of the piece has. */
     val bpm: Double = analysis.song.run {
@@ -326,11 +334,12 @@ fun SongScreen(
                     Column {
                         val notes = analysis.fingering.notes
                         val tempo = analysis.song.tempo
+                        val score by produceState(if (stage.hasFingers) song.score else null, song, stage.hasFingers) { value = if (stage.hasFingers) song.score else withContext(Dispatchers.Default) { song.plain } }
                         if (view == View.BOTH) {
-                            SheetLine(song.score, notes, tempo, { transport.time }, musicFont, transport::seek, Modifier.fillMaxWidth().height(sheetHeight))
+                            Box(Modifier.fillMaxWidth().height(sheetHeight)) { score?.let { SheetLine(it, notes, tempo, { transport.time }, musicFont, transport::seek, Modifier.fillMaxSize()) } }
                         }
                         if (view == View.SHEET) {
-                            SheetPage(song.score, notes, tempo, { transport.time }, transport.isPlaying, musicFont, transport::seek, Modifier.fillMaxSize()) { onStage(stage.copy(zoom = it)) }
+                            score?.let { SheetPage(it, notes, tempo, { transport.time }, transport.isPlaying, musicFont, transport::seek, Modifier.fillMaxSize()) { zoom -> onStage(stage.copy(zoom = zoom)) } }
                         } else {
                             Stage(
                                 song.scene, { transport.time }, transport::seek, transport::press, transport::lift,
@@ -604,6 +613,7 @@ private val ZOOMS = listOf(0.8f to "Small", 1f to "Medium", 1.3f to "Large", 1.7
 @Composable
 internal fun SheetChoices(stage: StageLook, onStage: (StageLook) -> Unit) {
     Choices("Style of the sheet", if (stage.sheet == SheetStyle.LIGHT) "Lights jump from note to note, over your picture." else "Black on white, as in print.", SheetStyle.entries, stage.sheet, { it.title }) { onStage(stage.copy(sheet = it)) }
+    SwitchLine("Finger numbers on the sheet", "Without them the notes are larger", stage.hasFingers) { onStage(stage.copy(hasFingers = it)) }
     if (stage.sheet == SheetStyle.LIGHT) SwitchLine("Chord names", "Above the notes, such as Am7", stage.hasChords) { onStage(stage.copy(hasChords = it)) }
 }
 

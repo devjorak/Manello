@@ -64,7 +64,7 @@ class VideoPicture(
     private val shape = plan.shape
     private val density = Density((width / shape.across).toFloat())
     private val measurer = TextMeasurer(createFontFamilyResolver(context), density, LayoutDirection.Ltr, 256)
-    private val sheet = if (plan.hasSheet) SheetStrip(song.score, song.analysis.fingering.notes, song.analysis.song.tempo, measurer, musicFont, stage) else null
+    private val sheet = if (plan.hasSheet) SheetStrip(if (stage.hasFingers) song.score else song.plain, song.analysis.fingering.notes, song.analysis.song.tempo, measurer, musicFont, stage) else null
     private val face = pictures?.faceIn(picture)
     private val image = picture?.let { pictures?.load(it, 1200) }?.asImageBitmap()
 
@@ -74,7 +74,7 @@ class VideoPicture(
     /** An upright video has a quiet band on top. On the others the title goes away after a while. */
     private val hasBand = plan.hasTitle && shape == VideoShape.TALL
     private val titleEnd = if (hasBand) h * 0.145f else 0f
-    private val sheetHeight = if (sheet == null) 0f else h * if (shape == VideoShape.WIDE) 0.24f else 0.155f
+    private val sheetHeight = if (sheet == null) 0f else h * if (shape == VideoShape.WIDE) 0.26f else 0.175f
     private val fallTop = (if (hasBand) titleEnd else 0f) + sheetHeight
 
     private val minWidth = shape.whites * Keyboard.WHITE_WIDTH

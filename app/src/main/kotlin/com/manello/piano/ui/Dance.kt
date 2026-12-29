@@ -67,11 +67,12 @@ internal class Dance(private val score: Score, notes: List<PlayedNote>, private 
                 if (rest < 0.25f) {
                     val color = colours.light(HANDS[staff], s.time)
                     val light = (0.34f + 0.5f * (1 - age / 0.4f).coerceAtLeast(0f)) * (1 - rest / 0.25f).coerceIn(0f, 1f)
+                    val glow = light / kotlin.math.sqrt(s.ys.size.toFloat())
                     val radius = space * (1.7f + 1.1f * (1 - age / 0.35f).coerceAtLeast(0f))
                     for (y in s.ys) {
                         val at = Offset(origin + (s.x * space).toFloat(), middles[staff] + (y * space).toFloat())
                         if (at.x < -radius || at.x > size.width + radius) continue
-                        drawCircle(Brush.radialGradient(0f to color.copy(alpha = light), 0.45f to color.copy(alpha = light * 0.45f), 1f to Color.Transparent, center = at, radius = radius), radius, at, blendMode = BlendMode.Plus)
+                        drawCircle(Brush.radialGradient(0f to color.copy(alpha = glow), 0.45f to color.copy(alpha = glow * 0.45f), 1f to Color.Transparent, center = at, radius = radius), radius, at, blendMode = BlendMode.Plus)
                     }
                 }
                 i--
@@ -98,6 +99,8 @@ internal class Dance(private val score: Score, notes: List<PlayedNote>, private 
                 if (end <= begin) continue
                 val color = colours.light(HANDS[staff], b.time)
                 val count = maxOf(a.ys.size, b.ys.size)
+                // Light adds up. A chord must not burn white.
+                val glow = 1 / kotlin.math.sqrt(count.toFloat())
                 val isIntro = a.end == b.time && a.x == b.x - 6
                 val rise = (1.3 + 0.32 * (b.x - a.x)).coerceIn(1.5, 4.6)
                 val shiftA = shift(a)
@@ -110,15 +113,15 @@ internal class Dance(private val score: Score, notes: List<PlayedNote>, private 
                         val x = if (isIntro) a.x + (b.x - a.x) * u else place(t) + shiftA + (shiftB - shiftA) * u
                         return at(x, ya + (yb - ya) * u - rise * 4 * u * (1 - u))
                     }
-                    trail(begin, end, time, color, space, ::where)
-                    if (time < b.time) light(where(time), color, space, if (isIntro) ((time - a.time) / 0.3).toFloat().coerceIn(0f, 1f) else 1f)
+                    trail(begin, end, time, color, space, glow, ::where)
+                    if (time < b.time) light(where(time), color, space, glow, if (isIntro) ((time - a.time) / 0.3).toFloat().coerceIn(0f, 1f) else 1f)
                 }
             }
         }
     }
 
     /** Thin and faint where it began, and thick and bright at the light. */
-    private fun DrawScope.trail(begin: Double, end: Double, now: Double, color: Color, space: Float, where: (Double) -> Offset) {
+    private fun DrawScope.trail(begin: Double, end: Double, now: Double, color: Color, space: Float, glow: Float, where: (Double) -> Offset) {
         val points = Array(SAMPLES + 1) { where(begin + (end - begin) * it / SAMPLES) }
         val first = points[0]
         val last = points[SAMPLES]
@@ -141,14 +144,14 @@ internal class Dance(private val score: Score, notes: List<PlayedNote>, private 
         val s0 = strength(0)
         val s1 = strength(SAMPLES)
         shape(1.15f)
-        drawPath(path, Brush.horizontalGradient(listOf(color.copy(alpha = 0.03f * s0), color.copy(alpha = 0.3f * s1)), first.x, last.x), blendMode = BlendMode.Plus)
+        drawPath(path, Brush.horizontalGradient(listOf(color.copy(alpha = 0.03f * s0 * glow), color.copy(alpha = 0.3f * s1 * glow)), first.x, last.x), blendMode = BlendMode.Plus)
         shape(0.42f)
         drawPath(path, Brush.horizontalGradient(0f to color.copy(alpha = 0.25f * s0), 0.7f to color.copy(alpha = 0.25f * s0 + 0.55f * s1), 1f to lerp(color, Color.White, 0.6f).copy(alpha = s1), startX = first.x, endX = last.x))
     }
 
-    private fun DrawScope.light(at: Offset, color: Color, space: Float, strength: Float) {
+    private fun DrawScope.light(at: Offset, color: Color, space: Float, glow: Float, strength: Float) {
         val radius = space * 1.7f
-        drawCircle(Brush.radialGradient(0f to color.copy(alpha = 0.85f * strength), 0.35f to color.copy(alpha = 0.4f * strength), 1f to Color.Transparent, center = at, radius = radius), radius, at, blendMode = BlendMode.Plus)
+        drawCircle(Brush.radialGradient(0f to color.copy(alpha = 0.85f * strength * glow), 0.35f to color.copy(alpha = 0.4f * strength * glow), 1f to Color.Transparent, center = at, radius = radius), radius, at, blendMode = BlendMode.Plus)
         drawCircle(lerp(color, Color.White, 0.85f).copy(alpha = strength), space * 0.42f, at)
     }
 

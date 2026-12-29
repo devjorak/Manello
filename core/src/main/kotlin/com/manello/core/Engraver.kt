@@ -12,7 +12,8 @@ object Engraver {
     const val HEADER = 9.6
     private const val TINY = 1e-6
 
-    fun engrave(song: Song, notes: List<PlayedNote>): Score = Layout(song, notes).score()
+    fun engrave(song: Song, notes: List<PlayedNote>, hasFingers: Boolean = true): Score =
+        Layout(song, if (hasFingers) notes else notes.map { PlayedNote(it.note, it.hand, 0, it.releaseAt) }).score()
 
     /** Breaks a score into lines that are [room] wide and spreads the bars, so that every line fills its page. */
     fun page(score: Score, room: Double): Page {

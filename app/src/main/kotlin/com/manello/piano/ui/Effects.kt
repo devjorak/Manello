@@ -47,8 +47,10 @@ data class StageLook(
     val zoom: Float = 1f,
     /** The colours that the user mixed, also while others are in use. */
     val own: NoteColours? = null,
+    /** The sheet shows which finger plays each note. */
+    val hasFingers: Boolean = false,
 ) {
-    fun code() = listOf(colours.id, effect.name, tile.name, sheet.name, hasChords, zoom, own?.id ?: "").joinToString(",")
+    fun code() = listOf(colours.id, effect.name, tile.name, sheet.name, hasChords, zoom, own?.id ?: "", hasFingers).joinToString(",")
 
     companion object {
         val ZOOM = 0.7f..2.5f
@@ -63,6 +65,7 @@ data class StageLook(
                 parts.getOrNull(4) != "false",
                 parts.getOrNull(5)?.toFloatOrNull()?.coerceIn(ZOOM) ?: 1f,
                 NoteColours.of(parts.getOrNull(6)),
+                parts.getOrNull(7) == "true",
             )
         }
     }
