@@ -1,5 +1,6 @@
 package com.manello.core
 
+import java.util.stream.IntStream
 import kotlin.math.abs
 import kotlin.math.atan2
 import kotlin.math.exp
@@ -154,7 +155,16 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
 
     private class Leap(val from: Double, val to: Double, val height: Double)
 
-    private class Press(val from: Double, var to: Double, val x: Double, val y: Double, val black: Boolean)
+    /** A finger on a key, at most until [limit]. */
+    private inner class Press(val finger: Int, val from: Double, val limit: Double, val x: Double, val y: Double, val black: Boolean) {
+        private var known = Double.NaN
+
+        /** When it lets go: found out the first time that somebody looks, so that a long piece opens at once. */
+        val to: Double get() {
+            if (known.isNaN()) known = letGo(this)
+            return known
+        }
+    }
 
     private val direction = if (hand == Hand.RIGHT) 1.0 else -1.0
     private val poser = HandPoser(size)
@@ -185,7 +195,6 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
             Fall(s.time, s.force * ease((before - 0.12) / 0.4) * (if (isHeld) 0.4 else 1.0), s.force * (0.22 + 0.78 * ease((minOf(before, after) - 0.08) / 0.3)))
         }
         slopes = arrayOf(slope { it.x }, slope { it.y }, slope { it.roll }, slope { it.height }, slope { it.turn })
-        letGo()
     }
 
     private fun strikes(mine: List<PlayedNote>): List<Strike> {
@@ -226,7 +235,8 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
             s.fingers.indices.map { s.keys[it] - poser.restX(s.fingers[it], turned) }.average()
         }
         val depth = strikes.map { Landing.palmY(it.fingers, it.blacks, poser) }
-        return strikes.indices.map { i ->
+        // Every strike for itself, so all the processors of the phone can help.
+        return IntStream.range(0, strikes.size).parallel().mapToObj { i ->
             var weight = 1.0
             var x = alone[i]
             var y = depth[i]
@@ -253,7 +263,7 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
             // Rather than stretch for keys that are still down, the hand leaves them to the pedal.
             if (strain > TOO_FAR && false in s.struck) palm = poser.settle(near, keys.filterIndexed { n, _ -> s.struck[n] })
             Knot(s.time, palm.x, palm.y, palm.roll, palm.height, palm.yaw - Landing.yaw(palm.x, elbow))
-        }
+        }.toArray { arrayOfNulls<Knot>(it) }.map { it!! }
     }
 
     private fun palmOf(k: Knot) = HandPoser.Palm(k.x, k.y, k.height, Landing.yaw(k.x, elbow) + k.turn, k.roll)
@@ -275,12 +285,12 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
             }
             val palm = palmOf(places[i])
             val x = Landing.x(f, s.keys[at], s.blacks[at], palm, poser)
-            out += Press(s.time, end, x, poser.touchY(palm, Landing.key(f, x, s.blacks[at], Landing.deep(s.fingers, s.blacks))), s.blacks[at])
+            out += Press(f, s.time, end, x, poser.touchY(palm, Landing.key(f, x, s.blacks[at], Landing.deep(s.fingers, s.blacks))), s.blacks[at])
         }
         // A finger has to be up before it can go down again.
         return out.mapIndexed { i, p ->
             val next = out.getOrNull(i + 1) ?: return@mapIndexed p
-            Press(p.from, minOf(p.to, next.from - minOf(0.07, (next.from - p.from) * 0.5)), p.x, p.y, p.black)
+            Press(f, p.from, minOf(p.limit, next.from - minOf(0.07, (next.from - p.from) * 0.5)), p.x, p.y, p.black)
         }
     }
 
@@ -380,16 +390,15 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
     }
 
     /** A finger holds its key only for as long as the moving hand lets it. The pedal does the rest. */
-    private fun letGo() {
+    private fun letGo(p: Press): Double {
         val tips = DoubleArray(15)
-        for (f in 0..4) for (p in presses[f]) {
-            var t = p.from + 0.04
-            while (t < p.to) {
-                set(tips, f, p.x, p.y, Landing.down(p.black))
-                if (poser.restrain(f, palmAt(t), tips, true) > 1.5) p.to = t
-                t += 0.02
-            }
+        var t = p.from + 0.04
+        while (t < p.limit) {
+            set(tips, p.finger, p.x, p.y, Landing.down(p.black))
+            if (poser.restrain(p.finger, palmAt(t), tips, true) > 1.5) return t
+            t += 0.02
         }
+        return p.limit
     }
 
     /** Where the middle finger rests: along the keys, in the mirror for a left hand, and into them. */

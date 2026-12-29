@@ -33,8 +33,14 @@ class Duet(notes: List<PlayedNote>, size: HandSize = HandSize.MEDIUM) {
     private val right = HandMotion(notes, Hand.RIGHT, size)
 
     /** A stretch of time in which the hands are close. Nobody changes places in the middle of it. */
-    private class Meeting(val from: Double, val over: Hand, val left: FloatArray, val right: FloatArray) {
-        val to get() = from + (left.size - 1) * STEP
+    private inner class Meeting(val from: Double, private val until: Double) {
+        private val count = Math.round((until - from) / STEP).toInt() + 1
+        val to get() = from + (count - 1) * STEP
+
+        // Worked out when the music comes near, so that a long piece opens at once.
+        val over: Hand by lazy { onTop(from, count) }
+        private val left by lazy { amounts(this@Duet.left, over == Hand.LEFT, from, count) }
+        private val right by lazy { amounts(this@Duet.right, over == Hand.RIGHT, from, count) }
 
         fun amount(hand: Hand, time: Double): Double {
             val list = if (hand == Hand.LEFT) left else right
@@ -56,7 +62,7 @@ class Duet(notes: List<PlayedNote>, size: HandSize = HandSize.MEDIUM) {
                 val isClose = t < end && Passing.closeness(apart(t)) > 0
                 if (isClose && from.isNaN()) from = t
                 if (!isClose && !from.isNaN()) {
-                    meetings += meeting(from, t)
+                    meetings += Meeting(from, t)
                     from = Double.NaN
                 }
                 t += STEP
@@ -67,8 +73,8 @@ class Duet(notes: List<PlayedNote>, size: HandSize = HandSize.MEDIUM) {
     /** How far the right hand is to the right of the left one. */
     private fun apart(time: Double) = right.placeAt(time).first + left.placeAt(time).first
 
-    private fun meeting(from: Double, to: Double): Meeting {
-        val n = Math.round((to - from) / STEP).toInt() + 1
+    /** The hand that passes over the other one. */
+    private fun onTop(from: Double, n: Int): Hand {
         // The hand that plays further in goes over. If one of them comes from the other side, it does.
         var deeper = 0.0
         var nearest = Double.MAX_VALUE
@@ -81,23 +87,24 @@ class Duet(notes: List<PlayedNote>, size: HandSize = HandSize.MEDIUM) {
             fun travel(m: HandMotion) = (0 until n).map { m.placeAt(from + it * STEP).first }.let { it.max() - it.min() }
             deeper += (travel(right) - travel(left)) * 0.15
         }
-        val over = if (deeper >= 0) Hand.RIGHT else Hand.LEFT
-        fun amounts(motion: HandMotion, hand: Hand): FloatArray {
-            val close = DoubleArray(n) { Passing.closeness(apart(from + it * STEP)) }
-            // Never so far that a finger would lose its key.
-            val free = DoubleArray(n) { i ->
-                val t = from + i * STEP
-                val gap = apart(t)
-                close[i] * (TRIES.firstOrNull { motion.canShift(t, Passing.shift(hand == over, close[i] * it, gap)) } ?: 0.0)
-            }
-            val low = DoubleArray(n) { i -> (maxOf(0, i - WIDE)..minOf(n - 1, i + WIDE)).minOf { free[it] } }
-            return FloatArray(n) { i ->
-                var sum = 0.0
-                for (k in -WIDE..WIDE) sum += low.getOrElse(i + k) { 0.0 }
-                (sum / (2 * WIDE + 1)).toFloat()
-            }
+        return if (deeper >= 0) Hand.RIGHT else Hand.LEFT
+    }
+
+    /** How much a hand gives way at each moment of a meeting. */
+    private fun amounts(motion: HandMotion, isOver: Boolean, from: Double, n: Int): FloatArray {
+        val close = DoubleArray(n) { Passing.closeness(apart(from + it * STEP)) }
+        // Never so far that a finger would lose its key.
+        val free = DoubleArray(n) { i ->
+            val t = from + i * STEP
+            val gap = apart(t)
+            close[i] * (TRIES.firstOrNull { motion.canShift(t, Passing.shift(isOver, close[i] * it, gap)) } ?: 0.0)
         }
-        return Meeting(from, over, amounts(left, Hand.LEFT), amounts(right, Hand.RIGHT))
+        val low = DoubleArray(n) { i -> (maxOf(0, i - WIDE)..minOf(n - 1, i + WIDE)).minOf { free[it] } }
+        return FloatArray(n) { i ->
+            var sum = 0.0
+            for (k in -WIDE..WIDE) sum += low.getOrElse(i + k) { 0.0 }
+            (sum / (2 * WIDE + 1)).toFloat()
+        }
     }
 
     /** The hands at one moment. One that passes over the other comes last. */

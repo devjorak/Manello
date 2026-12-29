@@ -80,20 +80,22 @@ class HandPoser(size: HandSize) {
     class Key(val finger: Int, val x: Double, val near: Double, val far: Double, val height: Double)
 
     /** The best place on [key] for its finger, and how uncomfortable that is for a hand held like [palm]. */
-    private fun touch(palm: Palm, hand: DoubleArray, wrist: DoubleArray, key: Key): Pair<Double, Double> {
+    private fun touch(palm: Palm, hand: DoubleArray, wrist: DoubleArray, key: Key): Touch {
         val f = key.finger
         val root = place(hand, model.heads[1 + f * 3], wrist)
+        val dx = key.x - root[0]
+        val dz = root[2] - key.height
+        val longest = reach[f] * 0.97
+        val shortest = reach[f] * if (f == 0) 0.72 else 0.4
         val natural = (palm.y + restY(f, palm)).coerceIn(key.near, key.far)
         var best = natural
         var least = Double.MAX_VALUE
         for (step in 0..6) {
             val y = if (step == 6) natural else key.near + (key.far - key.near) * step / 5
-            val dx = key.x - root[0]
             val dy = y - root[1]
-            val dz = root[2] - key.height
             val flat = sqrt(dx * dx + dy * dy)
-            val short = maxOf(0.0, sqrt(flat * flat + dz * dz) - reach[f] * 0.97)
-            val cramped = maxOf(0.0, reach[f] * (if (f == 0) 0.72 else 0.4) - flat)
+            val short = maxOf(0.0, sqrt(dx * dx + dy * dy + dz * dz) - longest)
+            val cramped = maxOf(0.0, shortest - flat)
             val angle = (atan2(dx, dy) - palm.yaw) * 180 / PI
             val spread = maxOf(0.0, angle - SPREAD_OUT[f], SPREAD_IN[f] - angle)
             val cost = short * short * 4 + cramped * cramped * 0.3 + spread * spread * 0.9 + (y - natural) * (y - natural) * 0.02 + angle * angle * 0.004
@@ -102,10 +104,12 @@ class HandPoser(size: HandSize) {
                 best = y
             }
         }
-        return best to least
+        return Touch(best, least)
     }
 
-    fun touchY(palm: Palm, key: Key) = touch(palm, turned(palm), wrist(palm), key).first
+    private class Touch(val y: Double, val cost: Double)
+
+    fun touchY(palm: Palm, key: Key) = touch(palm, turned(palm), wrist(palm), key).y
 
     /**
      * Moves the hand from [start] to where all [keys] are easiest to hold at the same time. For
@@ -115,19 +119,26 @@ class HandPoser(size: HandSize) {
 
     /** Like [settle], together with how uncomfortable the best place still is. */
     fun settled(start: Palm, keys: List<Key>): Pair<Palm, Double> {
-        fun strain(p: Palm): Double {
-            val hand = turned(p)
+        var turn = start
+        var hand = turned(start)
+
+        /** Stops counting when it is worse than [limit]. */
+        fun strain(p: Palm, limit: Double): Double {
+            if (p.yaw != turn.yaw || p.roll != turn.roll) {
+                turn = p
+                hand = turned(p)
+            }
             val wrist = wrist(p)
             val turned = (p.yaw - start.yaw) * 180 / PI
             val leant = (p.roll - start.roll) * 180 / PI
             val sunk = p.height - start.height
             var sum = ((p.x - start.x) * (p.x - start.x) + (p.y - start.y) * (p.y - start.y)) * 0.03 +
                 sunk * sunk * 0.03 + turned * turned * 0.06 + leant * leant * 0.12
-            for (k in keys) sum += touch(p, hand, wrist, k).second
+            for (k in keys) if (sum < limit) sum += touch(p, hand, wrist, k).cost
             return sum
         }
         var best = start
-        var least = strain(start)
+        var least = strain(start, Double.MAX_VALUE)
         // Most grips only need a shift. The rest is for the ones that stay hard.
         for (moves in listOf(SHIFTS, SHIFTS + TURNS)) {
             var step = 16.0
@@ -138,7 +149,7 @@ class HandPoser(size: HandSize) {
                         best.x + m[0] * step, best.y + m[1] * step, (best.height + m[2] * step).coerceIn(LOWEST, HIGHEST),
                         (best.yaw + m[3] * step).coerceIn(start.yaw - MOST_TURN, start.yaw + MOST_TURN), (best.roll + m[4] * step).coerceIn(-MOST_LEAN, MOST_LEAN),
                     )
-                    val s = strain(p)
+                    val s = strain(p, least)
                     if (s < least - 1e-9) {
                         best = p
                         least = s
@@ -237,14 +248,13 @@ class HandPoser(size: HandSize) {
         val cy = cos(yaw); val sy = sin(yaw)
         val cp = cos(pitch); val sp = sin(pitch)
         val cr = cos(roll); val sr = sin(roll)
-        val z = doubleArrayOf(cy, sy, 0.0, -sy, cy, 0.0, 0.0, 0.0, 1.0)
-        val x = doubleArrayOf(1.0, 0.0, 0.0, 0.0, cp, -sp, 0.0, sp, cp)
-        val y = doubleArrayOf(cr, 0.0, sr, 0.0, 1.0, 0.0, -sr, 0.0, cr)
-        return times(z, times(x, y))
+        // The three turns multiplied: about the hand's length, then up, then to the side.
+        return doubleArrayOf(
+            cy * cr + sy * sp * sr, sy * cp, cy * sr - sy * sp * cr,
+            -sy * cr + cy * sp * sr, cy * cp, -sy * sr - cy * sp * cr,
+            -cp * sr, sp, cp * cr,
+        )
     }
-
-    private fun times(a: DoubleArray, b: DoubleArray) =
-        DoubleArray(9) { i -> (0..2).sumOf { a[i / 3 * 3 + it] * b[it * 3 + i % 3] } }
 
     private fun timesTransposed(a: DoubleArray, b: DoubleArray) =
         DoubleArray(9) { i -> a[i / 3 * 3] * b[i % 3 * 3] + a[i / 3 * 3 + 1] * b[i % 3 * 3 + 1] + a[i / 3 * 3 + 2] * b[i % 3 * 3 + 2] }
@@ -262,8 +272,11 @@ class HandPoser(size: HandSize) {
         return doubleArrayOf(s[0], d[0], u[0], s[1], d[1], u[1], s[2], d[2], u[2])
     }
 
-    private fun place(m: DoubleArray, p: DoubleArray, at: DoubleArray) =
-        DoubleArray(3) { at[it] + scale * (m[it * 3] * p[0] + m[it * 3 + 1] * p[1] + m[it * 3 + 2] * p[2]) }
+    private fun place(m: DoubleArray, p: DoubleArray, at: DoubleArray) = doubleArrayOf(
+        at[0] + scale * (m[0] * p[0] + m[1] * p[1] + m[2] * p[2]),
+        at[1] + scale * (m[3] * p[0] + m[4] * p[1] + m[5] * p[2]),
+        at[2] + scale * (m[6] * p[0] + m[7] * p[1] + m[8] * p[2]),
+    )
 
     /** Turns about [pivot] in the model and moves that point to [at]. */
     private fun put(out: FloatArray, bone: Int, m: DoubleArray, pivot: DoubleArray, at: DoubleArray) {

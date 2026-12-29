@@ -91,7 +91,15 @@ object MusicXmlReader {
         return out
     }
 
-    private fun Element.one(tag: String) = all(tag).firstOrNull()
+    private fun Element.one(tag: String): Element? {
+        var n = firstChild
+        while (n != null) {
+            if (n is Element && n.tagName == tag) return n
+            n = n.nextSibling
+        }
+        return null
+    }
+
     private fun Element.text(tag: String) = one(tag)?.textContent?.trim()
     private fun Element.children(): List<Element> {
         val out = ArrayList<Element>()
