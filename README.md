@@ -21,11 +21,19 @@ Every piece also comes as "Easier" and "Easy", worked out by `Simplifier.kt`. To
 
 The score is engraved like a printed one: ties and slurs, beams, voices, cue-sized grace notes, tuplets, trills, dynamics, hairpins, octave lines and pedal signs. `Engraver.kt` lays it out. The pieces of the app carry all of this from their scores, and `Ornaments.kt` plays their trills, turns and staccato dots. Your own MIDI files are never changed that way.
 
+## Pieces as they are written
+
+Every piece opens at its original tempo: the composer's metronome mark where pianists follow it, or the usual concert speed. `core/.../Performance.kt` plays what the score prints: loudness and hairpins, accents, staccato, slurs, fermatas, "rit." and "a tempo". It also lets the melody sing above the other notes, and phrases breathe a little. How much is in `style.tsv` beside the songs. A MIDI file that you open keeps its own sound exactly.
+
+"Build up the speed" repeats the music from 60%, a little faster each time, up to the original tempo.
+
+A connected piano can play the piece itself, with the same touch and with its own right pedal.
+
 ## Play along on a real piano
 
 Connect a digital piano or MIDI keyboard to the phone with a USB cable, or by Bluetooth with the plug button. The right, middle and left pedals work, half pedalling too, and the pedal can be turned around for keyboards that send it the wrong way. The app can also play a piece on the connected piano. The app sounds the keys, and:
 
-- in a song, "Wait for me" stops at each note until you play it. Notes, score and hands move with you. Choose "Practise left" or "Practise right" and the app plays the other hand.
+- in a piece, "Wait for me" stops at each note until you play it. Notes, score and hands move with you. Choose "Practise left" or "Practise right" and the app plays the other hand.
 - in "Play the piano", the hands copy what you play and show a finger for every key. The app picks that finger from the keys you played, because a MIDI cable does not carry which finger you used.
 
 ## Write sheet music by playing
