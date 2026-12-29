@@ -146,14 +146,14 @@ fun Stage(
     /** Shown where the notes fall, if it is a composer. */
     picture: String? = null,
     pictureStrength: Float = 0.5f,
-    /** How far up the notes show, faintly, behind what is above the stage. */
-    peek: Dp = 0.dp,
+    /** Height of the sheet above the stage that lets the picture and the first notes through. */
+    above: Dp = 0.dp,
 ) {
     val text = rememberTextMeasurer(cacheSize = 64)
     val look = LocalStageLook.current
     val hasWatermark = LocalWatermark.current
     val touched = remember { mutableStateMapOf<Int, Int>() }
-    BoxWithConstraints(modifier.drawWithContent { clipRect(top = -peek.toPx()) { this@drawWithContent.drawContent() } }) {
+    BoxWithConstraints(modifier.drawWithContent { clipRect(top = -above.toPx()) { this@drawWithContent.drawContent() } }) {
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx() }
         // Keys stay wide enough to read a finger number on them.
@@ -171,12 +171,13 @@ fun Stage(
 
         val ahead = lookAhead(top)
 
-        ComposerBehind(picture, pictureStrength, Modifier.fillMaxWidth().height(top))
+        ComposerBehind(picture, pictureStrength, Modifier.fillMaxWidth().height(top + above).offset(y = -above), melts = above > 0.dp)
 
         val now by rememberUpdatedState(time)
         val seek by rememberUpdatedState(onSeek)
         val touch by rememberUpdatedState(onNote)
-        if (peek > 0.dp) Canvas(Modifier.fillMaxWidth().height(peek).offset(y = -peek).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).clipToBounds()) {
+        val peek = above * PEEK
+        if (above > 0.dp) Canvas(Modifier.fillMaxWidth().height(peek).offset(y = -peek).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).clipToBounds()) {
             drawPeek(top.toPx(), ahead) { drawFalling(scene, time(), it, view(time()), text, labels, look) }
         }
         Canvas(Modifier.fillMaxWidth().height(top).clipToBounds()) {
@@ -203,15 +204,15 @@ fun Stage(
             val poses by rememberUpdatedState(hands)
             val skin = LocalHandLook.current
             // A hand that passes over the other rises above the far end of the keys.
-            val above = minOf(keyHeight * HAND_REACH, top)
-            val abovePx = with(density) { above.toPx() }
+            val reach = minOf(keyHeight * HAND_REACH, top)
+            val reachPx = with(density) { reach.toPx() }
             AndroidView(
-                ::HandsView, Modifier.fillMaxWidth().height(keyHeight + handRoom + above).offset(y = top - above),
+                ::HandsView, Modifier.fillMaxWidth().height(keyHeight + handRoom + reach).offset(y = top - reach),
                 // Runs again whenever the time it reads moves on.
                 update = { layer ->
                     val v = view(time())
                     val front = frontAt(v)
-                    layer.show(HandsFrame(skin, v.first.toFloat(), (widthPx / v.second).toFloat(), front / KEY_LENGTH.toFloat(), front + abovePx, poses().map { shape(it, look.colours, time()) }))
+                    layer.show(HandsFrame(skin, v.first.toFloat(), (widthPx / v.second).toFloat(), front / KEY_LENGTH.toFloat(), front + reachPx, poses().map { shape(it, look.colours, time()) }))
                 },
             )
             Canvas(Modifier.fillMaxWidth().height(keyHeight + handRoom).offset(y = top)) {

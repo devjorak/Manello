@@ -121,7 +121,9 @@ class VideoPicture(
     private val still = ImageBitmap(width, height).also { target ->
         into(target, false) {
             drawBackdrop(image.takeIf { face == null }, strength)
-            if (image != null && face != null) band(fallTop, keyTop.toFloat()) { drawComposer(image, face, strength) }
+            // The sheet has no ground of its own then, and lies on the picture like the notes.
+            val mixes = sheet != null && stage.sheet == SheetStyle.LIGHT
+            if (image != null && face != null) band(if (mixes) fallTop - sheetHeight else fallTop, keyTop.toFloat()) { drawComposer(image, face, strength, mixes) }
         }
     }
 

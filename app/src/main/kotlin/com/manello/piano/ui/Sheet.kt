@@ -76,6 +76,18 @@ private fun playheadOf(style: SheetStyle) = if (style == SheetStyle.LIGHT) 0.42f
 /** Room for the names of the chords above everything else, in staff spaces. */
 private const val CHORD_ROOM = 2.7f
 
+/**
+ * What of the [score] is at the playhead. Notes lie unevenly on the page, so following them exactly would speed up and
+ * slow down all the time. This looks a little back and ahead, and the sheet glides.
+ */
+private fun glide(score: Score, tempo: TempoMap, time: Double): Double {
+    val reach = minOf(0.45, time)
+    if (reach <= 0) return score.xAt(tempo.toBeats(time))
+    var sum = 0.0
+    for (i in -5..5) sum += score.xAt(tempo.toBeats(time + reach * i / 6)) * (6 - Math.abs(i))
+    return sum / 36
+}
+
 /** Seconds that the name of a chord flies. */
 private const val FLIGHT = 1.2f
 
@@ -170,7 +182,7 @@ fun SheetLine(
             },
     ) {
         val t = time()
-        val x = score.xAt(tempo.toBeats(t))
+        val x = glide(score, tempo, t)
         brush.frame = frames.at(x)
         val space = size.height / brush.frame.height
         with(brush) {
@@ -195,7 +207,7 @@ internal class SheetStrip(private val score: Score, private val notes: List<Play
 
     /** Fills all of the space. */
     fun DrawScope.draw(time: Double) {
-        val x = score.xAt(tempo.toBeats(maxOf(0.0, time)))
+        val x = glide(score, tempo, maxOf(0.0, time))
         brush.frame = frames.at(x)
         val space = size.height / brush.frame.height
         val playhead = maxOf(size.width * playheadOf(look.sheet), (Engraver.HEADER.toFloat() + 1.5f) * space)
@@ -332,7 +344,7 @@ private class SheetBrush(
     /** Behind the music: paper, or some shade over the picture. */
     fun DrawScope.ground(isStrip: Boolean) {
         if (!lights) drawRect(Palette.Paper)
-        else if (isStrip) drawRect(Brush.verticalGradient(0f to Palette.Night.copy(alpha = 0.26f), 0.8f to Palette.Night.copy(alpha = 0.2f), 1f to Palette.Night.copy(alpha = 0.06f)))
+        else if (isStrip) drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.3f to Palette.Night.copy(alpha = 0.3f), 0.7f to Palette.Night.copy(alpha = 0.26f), 1f to Color.Transparent))
     }
 
     /** Draws a music glyph with its origin at [x], [y]. Music fonts are four spaces to the em. */
@@ -347,25 +359,28 @@ private class SheetBrush(
     }
 
     /** The music stays inside its strip. Names of chords fly out of it. */
-    fun DrawScope.drawLine(notes: List<PlayedNote>, now: Double, playhead: Float, space: Float, time: Double) {
-        clipRect { drawMusic(notes, now, playhead, space, time) }
-        flights(now, playhead)
+    fun DrawScope.drawLine(notes: List<PlayedNote>, seen: Double, playhead: Float, space: Float, time: Double) {
+        clipRect { drawMusic(notes, seen, playhead, space, time) }
+        flights(playhead)
     }
 
-    private fun DrawScope.drawMusic(notes: List<PlayedNote>, now: Double, playhead: Float, space: Float, time: Double) {
+    private fun DrawScope.drawMusic(notes: List<PlayedNote>, seen: Double, playhead: Float, space: Float, time: Double) {
+        val now = score.xAt(tempo.toBeats(time))
         begin(notes, space, time, now)
-        val origin = playhead - s(now)
+        val origin = playhead - s(seen)
         val left = maxOf(0f, origin)
         val width = Engraver.HEADER.toFloat() * space
         if (lights) {
             fadeFrom = left + width - space
             fadeTo = size.width + space * 2
+            // Unbroken from the clefs to the far end, so that notes slide away under the key signature.
+            staves(left, minOf(size.width, origin + s(score.width)))
         }
         val from = (-origin / space - 6).toDouble()
         val to = ((size.width - origin) / space + 6).toDouble()
         clipRect(left = if (lights) left + width - space else 0f) {
-            staves(maxOf(0f, origin), minOf(size.width, origin + s(score.width)))
-            if (dance != null) with(dance) { drawGlow(time, origin, space, middles(), colours) } else highlight(playhead)
+            if (!lights) staves(maxOf(0f, origin), minOf(size.width, origin + s(score.width)))
+            if (dance != null) with(dance) { drawGlow(time, origin, space, middles(), colours) } else highlight(origin + s(now))
             for (bar in score.bars) {
                 if (bar.x + bar.width < from) continue
                 if (bar.x > to) break
@@ -377,10 +392,13 @@ private class SheetBrush(
         if (dance != null) with(dance) { drawLights(time, origin, space, middles(), colours) }
 
         // Clefs and key signature stay in view at the left edge.
-        val current = score.bars.lastOrNull { it.x <= now } ?: score.bars.firstOrNull()
+        // They belong to the music that slides under them, not to what sounds further right.
+        val edge = ((left + width - origin) / space).toDouble()
+        val at = score.bars.indexOfLast { it.x <= edge }.coerceAtLeast(0)
+        val current = score.bars.getOrNull(at)
         if (!lights) drawRect(Palette.Paper, Offset(left, 0f), Size(width, size.height))
         fadeTo = Float.MAX_VALUE
-        header(current, current?.measure?.beat ?: 0.0, left, width)
+        header(current, maxOf(current?.measure?.beat ?: 0.0, score.beatAt(edge)), left, width, score.bars.getOrNull(at - 1), ((edge - (current?.x ?: 0.0)) / 4).toFloat().coerceIn(0f, 1f), hasLines = !lights)
         if (!lights) drawLine(Palette.Ink.copy(alpha = 0.12f), Offset(left + width, 0f), Offset(left + width, size.height), thin)
     }
 
@@ -426,9 +444,9 @@ private class SheetBrush(
     }
 
     /** Names of chords on their way up from the [playhead]. They fade out in the air, and nothing cuts them off. */
-    private fun DrawScope.flights(now: Double, playhead: Float) {
+    private fun DrawScope.flights(playhead: Float) {
         val big = space * 2.05f
-        var i = harmonies.binarySearchBy(now) { score.xAt(it.beat) }.let { if (it >= 0) it else -it - 2 }
+        var i = harmonies.binarySearchBy(tempo.toBeats(time)) { it.beat }.let { if (it >= 0) it else -it - 2 }
         while (i >= 0) {
             val h = harmonies[i--]
             val start = tempo.toSeconds(h.beat)
@@ -437,8 +455,10 @@ private class SheetBrush(
             if (u <= 0) continue
             val laid = text.measure(h.name, MANNER.copy(fontSize = big.toSp()), softWrap = false)
             val color = lerp(colours.light(Hand.RIGHT, start), Color.White, 0.35f * (1 - u)).copy(alpha = 1 - u * u)
+            // It starts right where it stood on the sheet.
+            val x = playhead + s(score.xAt(h.beat) - glide(score, tempo, start))
             withTransform({
-                translate(playhead + space * 1.6f * u, space * 1.5f - space * 3.4f * u * u)
+                translate(x + space * 1.6f * u, space * 1.5f - space * 3.4f * u * u)
                 rotate(-16f * u, Offset.Zero)
                 scale(1 + 0.25f * u, 1 + 0.25f * u, Offset.Zero)
             }) { drawText(laid, color, Offset(0f, -laid.size.height / 2f)) }
@@ -459,7 +479,7 @@ private class SheetBrush(
     private fun DrawScope.staves(from: Float, to: Float) {
         if (to <= from) return
         val brush = if (fadeTo == Float.MAX_VALUE) SolidColor(pen(alpha = if (lights) 0.6f else 0.68f))
-        else Brush.horizontalGradient(0f to CHALK.copy(alpha = 0f), 5 * space / (fadeTo - fadeFrom) to CHALK.copy(alpha = 0.6f), 1 - 5 * space / (fadeTo - fadeFrom) to CHALK.copy(alpha = 0.6f), 1f to CHALK.copy(alpha = 0f), startX = fadeFrom, endX = fadeTo)
+        else Brush.horizontalGradient(0f to CHALK.copy(alpha = 0.6f), 1 - 5 * space / (fadeTo - fadeFrom) to CHALK.copy(alpha = 0.6f), 1f to CHALK.copy(alpha = 0f), startX = fadeFrom, endX = fadeTo)
         for (staff in 0..1) for (line in -2..2) {
             val y = Math.round(middle(staff) + line * space - thin / 2).toFloat()
             drawRect(brush, Offset(from, y), Size(to - from, thin))
@@ -469,12 +489,18 @@ private class SheetBrush(
     private fun DrawScope.highlight(x: Float) =
         drawRect(colours.of(Hand.RIGHT, time).copy(alpha = 0.28f), Offset(x - space * 0.4f, 0f), Size(space * 2.2f, size.height))
 
-    private fun DrawScope.header(bar: Bar?, beat: Double, left: Float, width: Float) {
-        staves(left, left + width)
+    /** A new key signature takes over from the one of the bar [before] little by little, as far as [part]. */
+    private fun DrawScope.header(bar: Bar?, beat: Double, left: Float, width: Float, before: Bar? = null, part: Float = 1f, hasLines: Boolean = true) {
+        if (hasLines) staves(left, left + width)
+        val old = before?.measure?.fifths
+        val new = bar?.measure?.fifths ?: 0
         for (staff in 0..1) {
             val clef = score.clefAt(staff, beat)
             clef(clef, left + space * 0.6f, staff, 1f)
-            key(bar?.measure?.fifths ?: 0, left + space * 3.9f, staff, clef)
+            if (old != null && old != new && part < 1) {
+                key(old, left + space * 3.9f, staff, clef, alpha = 1 - part)
+                key(new, left + space * 3.9f, staff, clef, alpha = part)
+            } else key(new, left + space * 3.9f, staff, clef)
         }
         drawLine(pen(), Offset(left, middle(0) - 2 * space), Offset(left, middle(1) + 2 * space), thin * 1.6f)
         // The brace stretches over both staves.
@@ -485,12 +511,12 @@ private class SheetBrush(
     private fun DrawScope.clef(clef: Clef, x: Float, staff: Int, scale: Float) =
         if (clef == Clef.TREBLE) glyph(TREBLE, x, middle(staff) + space, pen(x), scale) else glyph(BASS, x, middle(staff) - space, pen(x), scale)
 
-    private fun DrawScope.key(fifths: Int, x: Float, staff: Int, clef: Clef, isTakenBack: Boolean = false) {
+    private fun DrawScope.key(fifths: Int, x: Float, staff: Int, clef: Clef, isTakenBack: Boolean = false, alpha: Float = 1f) {
         val steps = if (fifths > 0) SHARPS else FLATS
         val sign = ACCIDENTALS.getValue(if (isTakenBack) 0 else if (fifths > 0) 1 else -1)
         for (i in 0 until Math.abs(fifths)) {
             val step = steps[i] - if (clef == Clef.BASS) 2 else 0
-            glyph(sign, x + i * space * if (fifths > 0) 0.98f else 0.88f, middle(staff) - step / 2f * space, pen(x), KEY_SCALE)
+            glyph(sign, x + i * space * if (fifths > 0) 0.98f else 0.88f, middle(staff) - step / 2f * space, pen(x, alpha), KEY_SCALE)
         }
     }
 

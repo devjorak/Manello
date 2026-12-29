@@ -63,11 +63,11 @@ fun Backdrop(id: String?, strength: Float, modifier: Modifier = Modifier) {
 
 /** Shows composer [id] with the face in view, however flat the space is. Draws nothing for a scene. */
 @Composable
-fun ComposerBehind(id: String?, strength: Float, modifier: Modifier) {
+fun ComposerBehind(id: String?, strength: Float, modifier: Modifier, melts: Boolean = false) {
     val face = LocalPictures.current?.faceIn(id) ?: return
     val image = picture(id, 1200) ?: return
     // A tiny head between the notes would look odd. The bar at the top shows it then.
-    Canvas(modifier.clipToBounds()) { if (size.height >= 90.dp.toPx()) drawComposer(image, face, strength) }
+    Canvas(modifier.clipToBounds()) { if (size.height >= 90.dp.toPx()) drawComposer(image, face, strength, melts) }
 }
 
 /** Dims a scene, most of all where words and keys are. */
@@ -95,7 +95,7 @@ internal fun DrawScope.drawBackdrop(image: ImageBitmap?, strength: Float) {
     drawShade(strength)
 }
 
-internal fun DrawScope.drawComposer(image: ImageBitmap, face: Pictures.Face, strength: Float) {
+internal fun DrawScope.drawComposer(image: ImageBitmap, face: Pictures.Face, strength: Float, melts: Boolean = false) {
     run {
         val fills = maxOf(size.width / image.width, size.height / image.height)
         val scale = minOf(fills, (if (size.width < size.height * 2.2f) 0.86f else 1.1f) * size.height / (face.size * image.height))
@@ -109,6 +109,7 @@ internal fun DrawScope.drawComposer(image: ImageBitmap, face: Pictures.Face, str
         )
         val shade = 0.5f - 0.46f * strength
         drawRect(Brush.verticalGradient(0f to Palette.Night.copy(alpha = shade), 0.6f to Palette.Night.copy(alpha = shade), 1f to Palette.Night.copy(alpha = shade + 0.35f)))
+        if (melts) drawRect(Brush.verticalGradient(listOf(Palette.Night, Color.Transparent), 0f, size.height * 0.3f), Offset(0f, -1f), Size(size.width, size.height * 0.3f + 1))
         // A narrow picture melts into the dark on both sides.
         if (width < size.width) {
             val melt = width * 0.22f
