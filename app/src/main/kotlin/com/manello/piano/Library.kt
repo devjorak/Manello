@@ -52,8 +52,14 @@ class Library(private val context: Context) {
     fun pictureOf(id: String): String? = pieces.getString("picture $id", null)
     fun givePicture(id: String, picture: String?) = pieces.edit().putString("picture $id", picture).apply()
 
-    /** Every piece with a picture of its own. */
-    val ownPictures: Map<String, String> get() = pieces.all.filterKeys { it.startsWith("picture ") }.entries.associate { (key, value) -> key.removePrefix("picture ") to value.toString() }
+    /** The picture on the card of a piece, where it is not the one behind the music. */
+    fun giveIcon(id: String, picture: String?) = pieces.edit().putString("icon $id", picture).apply()
+
+    /** Every piece with a picture of its own, and every one with another on its card. */
+    val ownPictures: Map<String, String> get() = kept("picture ")
+    val ownIcons: Map<String, String> get() = kept("icon ")
+
+    private fun kept(kind: String) = pieces.all.filterKeys { it.startsWith(kind) }.entries.associate { (key, value) -> key.removePrefix(kind) to value.toString() }
 
     var pictureStrength: Float
         get() = settings.getFloat("pictureStrength", 0.55f)

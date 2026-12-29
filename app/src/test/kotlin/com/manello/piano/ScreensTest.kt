@@ -11,7 +11,9 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.test.click
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.filterToOne
 import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.onChildren
 import androidx.compose.ui.test.performScrollToNode
 import androidx.compose.ui.test.performTouchInput
 import androidx.compose.ui.test.junit4.createAndroidComposeRule
@@ -573,6 +575,16 @@ class ScreensTest {
         save("trim-cut")
     }
 
+    @Test fun `a piece can have another picture on its card`() {
+        val look = FakeLook().apply { pictureOf = "Love Story" }
+        compose.setContent { App { LookPanel(look, LookTab.PICTURE) {} } }
+        compose.onNodeWithTag("icons").performScrollToNode(hasText("Concert hall", substring = true))
+        compose.onNodeWithTag("icons").onChildren().filterToOne(hasText("Concert hall", substring = true)).performClick()
+        assertEquals("hall", look.icon)
+        assertEquals("the one behind the music stays", com.manello.piano.Pictures.AUTO, look.picture)
+        save("picture-of-piece")
+    }
+
     private class FakeLook : LookChoices {
         override var stage by mutableStateOf(StageLook())
         override fun changeStage(value: StageLook) { stage = value }
@@ -582,7 +594,10 @@ class ScreensTest {
         override fun changeHands(value: HandLook) { hands = value }
         override var picture by mutableStateOf(Pictures.AUTO)
         override var pictureStrength by mutableStateOf(0.5f)
-        override val pictureOf: String? = null
+        override var pictureOf: String? = null
+        override var icon: String? = null
+        override fun chooseIcon(id: String?) { icon = id }
+        override fun pickIcon() = Unit
         override fun choosePicture(id: String) { picture = id }
         override fun changePictureStrength(value: Float) { pictureStrength = value }
         override fun pickPicture() = Unit

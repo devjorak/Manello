@@ -51,7 +51,7 @@ The button with the brush opens five pages:
 - Hands: nine kinds, from slim pianist hands to anime, cartoon, cat, robot, skeleton and ghoul hands, in many colours and with finishes such as glass, neon and galaxy. All of them share one skeleton, so they all play with the same fingers.
 - Notes: six kinds of falling notes, from ornate baroque glass to neon, in seven pairs of colours and with effects such as star dust, sparks and petals.
 - Piano: a recorded Steinway B in five rooms and characters, from a concert hall to soft felt.
-- Picture: "Match the piece" shows the composer. Users can also pick their own photo.
+- Picture: "Match the piece" shows the composer. Users can also pick their own photo. Picked inside a piece, or with the button on its card in "Your music", a picture is for that piece only, and also its card. Picked on the first screen, it is for all pieces without one of their own.
 - Music: a piece from the app or the user's own song, cut to the part they like. It plays on the first screen and in free play, and in pieces too if they want.
 
 ## Make a video

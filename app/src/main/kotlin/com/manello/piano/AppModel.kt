@@ -293,10 +293,11 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     }
 
     fun remove(id: String) {
-        val photo = ownPictures[id]
+        val photos = listOf(ownPictures[id], ownIcons[id])
         library.remove(id)
         ownPictures = library.ownPictures
-        if (photo != null && photo != picture && photo !in ownPictures.values) pictures.forget(photo)
+        ownIcons = library.ownIcons
+        photos.forEach(::forget)
         yours = rows()
         favourites = library.favourites
         recent = library.recent
@@ -628,6 +629,13 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
 
         override val picture get() = chosenFor(subject?.first)
         override val pictureOf get() = subject?.second
+        override val icon get() = subject?.let { ownIcons[it.first] }
+        override fun chooseIcon(id: String?) {
+            subject?.let { chooseIcon(id, it.first) }
+        }
+        override fun pickIcon() {
+            picking = Picking.ICON
+        }
         override val pictureStrength get() = this@AppModel.pictureStrength
         override fun choosePicture(id: String) = this@AppModel.choosePicture(id)
         override fun changePictureStrength(value: Float) = this@AppModel.changePictureStrength(value)
@@ -670,10 +678,13 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     }
 
     /** A file the user is about to pick. */
-    enum class Picking { PICTURE, MUSIC }
+    enum class Picking { PICTURE, ICON, MUSIC }
 
     /** The pictures of single pieces. Such a picture is also what the piece looks like in the library. */
     private var ownPictures by mutableStateOf(library.ownPictures)
+
+    /** Pieces that have another picture on their card than behind the music. */
+    private var ownIcons by mutableStateOf(library.ownIcons)
 
     /** The piece in the library whose picture is being changed. */
     var pictureFor by mutableStateOf<SongRow?>(null)
@@ -688,7 +699,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     fun behind(song: LoadedSong) = pictures.behind(chosenFor(current?.id), song.about + " " + song.title)
 
     /** What a piece looks like in the library. */
-    fun iconOf(row: SongRow) = ownPictures[row.id]?.let { pictures.behind(it, row.subtitle + " " + row.title) } ?: row.picture
+    fun iconOf(row: SongRow) = (ownIcons[row.id] ?: ownPictures[row.id])?.let { pictures.behind(it, row.subtitle + " " + row.title) } ?: row.picture
 
     var picking by mutableStateOf<Picking?>(null)
 
@@ -704,7 +715,20 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
             library.givePicture(piece, id)
             ownPictures = library.ownPictures
         }
-        if (old != null && old != picture && old !in ownPictures.values) pictures.forget(old)
+        forget(old)
+    }
+
+    /** What is on the card of the piece, or null for the picture behind its music. */
+    private fun chooseIcon(id: String?, piece: String) {
+        val old = ownIcons[piece]
+        library.giveIcon(piece, id)
+        ownIcons = library.ownIcons
+        forget(old)
+    }
+
+    /** Deletes a photo of the user that nothing shows any more. */
+    private fun forget(photo: String?) {
+        if (photo != null && photo != picture && photo !in ownPictures.values && photo !in ownIcons.values) pictures.forget(photo)
     }
 
     fun changePictureStrength(value: Float) {
@@ -712,11 +736,12 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         library.pictureStrength = value
     }
 
-    fun ownPicture(uri: Uri) {
+    fun ownPicture(uri: Uri, isIcon: Boolean) {
         val piece = subject?.first
         viewModelScope.launch {
             try {
-                choosePicture(withContext(Dispatchers.IO) { pictures.keepOwn(uri) }, piece)
+                val photo = withContext(Dispatchers.IO) { pictures.keepOwn(uri) }
+                if (isIcon && piece != null) chooseIcon(photo, piece) else choosePicture(photo, piece)
             } catch (e: Exception) {
                 Log.w("Manello", "Can't use this picture", e)
                 message = "Can't use this picture" to "Pick a photo or another picture file."
