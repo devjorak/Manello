@@ -19,7 +19,7 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.himanade.piano"
+        applicationId = "com.himanade.app"
         minSdk = 26
         targetSdk = 36
         // Goes up by one with every upload to Google Play.
