@@ -11,35 +11,22 @@ val signing = rootProject.file("keystore.properties").takeIf { it.exists() }?.le
     Properties().apply { file.inputStream().use(::load) }
 }
 
-/** An app of the same code under another name. The [name] is under its icon, on its screens and in the watermark. */
-class Brand(val name: String, val id: String, val line: String, val about: String = "")
-
-/** Pick one with "-Pbrand=himanade". Each has its icon in src/<brand>/res. This is the only place to change a name. */
-val brands = mapOf(
-    "manello" to Brand("Manello", "com.manello.piano", "See the best finger for every note."),
-    "himanade" to Brand(
-        "Himanade", "com.himanade.piano", "Himig, mano, kanade. Hands that play a melody.",
-        "Himanade is made of three words: himig, Filipino for melody. Mano, Italian for hand. Kanade, from the Japanese word for playing music. " +
-            "Together: hands that play a melody. Its icon joins them too, with the eight rays of the Philippine sun, an H as in old Rome, and a wave as from a Japanese brush.",
-    ),
-)
-val brandName = (findProperty("brand") ?: "manello").toString()
-val brand = brands.getValue(brandName)
+/** The name of the app: under its icon, on its screens and in the watermark. This is the only place to change it. */
+val appName = "Himanade"
 
 android {
     namespace = "com.manello.piano"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = brand.id
+        applicationId = "com.himanade.piano"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "1.6"
-        resValue("string", "app_name", brand.name)
-        buildConfigField("String", "APP_NAME", "\"${brand.name}\"")
-        buildConfigField("String", "LINE", "\"${brand.line}\"")
-        buildConfigField("String", "ABOUT", "\"${brand.about}\"")
+        // Goes up by one with every upload to Google Play.
+        versionCode = 8
+        versionName = "1.0"
+        resValue("string", "app_name", appName)
+        buildConfigField("String", "APP_NAME", "\"${appName}\"")
         buildConfigField("boolean", "TRIAL", "false")
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -85,8 +72,6 @@ android {
 
     // "-Ptrial" runs the tests on a phone with the trial build.
     if (project.hasProperty("trial")) testBuildType = "trial"
-
-    sourceSets["main"].res.srcDir("src/$brandName/res")
 
     testOptions { unitTests.isIncludeAndroidResources = true }
 

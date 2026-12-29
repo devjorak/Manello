@@ -133,7 +133,9 @@ class HandPoser(size: HandSize) {
             val leant = (p.roll - start.roll) * 180 / PI
             val sunk = p.height - start.height
             var sum = ((p.x - start.x) * (p.x - start.x) + (p.y - start.y) * (p.y - start.y)) * 0.03 +
-                sunk * sunk * 0.03 + turned * turned * 0.06 + leant * leant * 0.12
+                sunk * sunk * 0.03 + turned * turned * 0.06 + leant * leant * 0.12 +
+                // Further in is the wood of the piano. Rather than go there, the hand turns or sinks to reach its keys.
+                maxOf(0.0, p.y - DEEPEST).let { it * it * 0.6 }
             for (k in keys) if (sum < limit) sum += touch(p, hand, wrist, k).cost
             return sum
         }
@@ -320,6 +322,9 @@ class HandPoser(size: HandSize) {
         private const val HIGHEST = 50.0
         private const val MOST_TURN = 0.4
         private const val MOST_LEAN = 0.2
+
+        /** Furthest in that the middle finger of a hand rests at ease. Beyond it the long fingers would touch the wood. */
+        const val DEEPEST = 102.0
 
         /** Height of the wrist above the keys. */
         const val HEIGHT = 36.0

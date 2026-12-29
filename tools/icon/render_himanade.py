@@ -1,10 +1,10 @@
-"""Renders the icon of Himanade in headless Blender. The name joins three words, and so does the picture:
+"""Renders the icon of Himanade in headless Blender. It is a piano, and the name joins three words, and so does the picture:
 
-  himig  (Filipino, melody)   the sun of the Philippine flag with its eight rays, rising like a tone
-  mano   (Italian, hand)      an H in the manner of Roman capitals, of ivory like two keys under a hand
-  kanade (Japanese, to play)  the bar of the H is one brushed wave, and all lies in gold and ivory on black lacquer
+  himig  (Filipino, melody)   the sun of the Philippine flag with its eight rays, rising from the piano like a tone
+  mano   (Italian, hand)      two black keys that end in the slabs of a Roman capital
+  kanade (Japanese, to play)  one brushed wave between them, which makes the two keys an H
 
-    python render_himanade.py OUT_DIR [SIZE]   then   python make_icon.py OUT_DIR himanade
+    python render_himanade.py OUT_DIR [SIZE]   then   python make_icon.py OUT_DIR
 """
 import math, os, sys
 import bpy
@@ -30,8 +30,10 @@ def material(name, colour, metal=0.0, rough=0.2, glow=0.0):
     return m
 
 
-IVORY = material("Ivory", (1.0, 0.93, 0.80), rough=0.2, glow=0.32)
-GOLD = material("Gold", (0.95, 0.56, 0.14), metal=0.75, rough=0.28, glow=0.34)
+IVORY = material("Ivory", (1.0, 0.94, 0.83), rough=0.2, glow=0.42)
+EBONY = material("Ebony", (0.012, 0.012, 0.016), rough=0.16)
+FELT = material("Felt", (0.50, 0.02, 0.035), rough=0.8, glow=0.12)
+GOLD = material("Gold", (1.0, 0.60, 0.10), metal=0.6, rough=0.28, glow=0.5)
 
 
 def solid(name, outlines, depth, mat, y=0.0, bevel=0.14):
@@ -53,39 +55,64 @@ def solid(name, outlines, depth, mat, y=0.0, bevel=0.14):
     return o
 
 
-def upright(x):
-    """A stem of a Roman capital: thin slabs at head and foot, joined to the stem by quarter circles."""
-    half, foot, top, slab, sweep = 0.98, 1.85, 5.0, 0.42, 0.87
-    corner = [(half + sweep - sweep * math.sin(a), top - slab - sweep + sweep * math.cos(a)) for a in [math.pi / 2 * i / 14 for i in range(15)]]
-    right = [(foot, top), (foot, top - slab)] + corner
-    right += [(px, -pz) for px, pz in reversed(right)]
+def block(x0, x1, z0, z1, round_foot):
+    """A key: square at the wood of the piano, round at its front."""
+    foot = [(x1 - round_foot + round_foot * math.sin(a), z0 + round_foot - round_foot * math.cos(a)) for a in [math.pi / 2 * i / 12 for i in range(13)]]
+    return [(x1, z1), (x0, z1)] + [(x0 + x1 - x, z) for x, z in foot[::-1]] + foot
+
+
+# One unit is 6 dp. A launcher shows 12 by 12 of them, or a circle in there, and the picture goes on beyond that.
+EDGE, FRONT, WIDE = 1.1, -5.35, 3.36
+for x in range(-3, 4):
+    solid("White", [block(x * WIDE - WIDE / 2 + 0.07, x * WIDE + WIDE / 2 - 0.07, FRONT, EDGE, 0.4)], 1.2, IVORY, bevel=0.13)
+
+
+def black_key(x):
+    """The stem of a Roman capital that hangs from the wood: slabs at head and foot, joined by quarter circles."""
+    half, slab, sweep, wide = 0.74, 0.30, 0.22, 1.06
+    top, low = EDGE + 0.02, -3.1
+    turn = [math.pi / 2 * i / 12 for i in range(13)]
+    right = [(wide, top), (wide, top - slab)]
+    right += [(half + sweep - sweep * math.sin(a), top - slab - sweep + sweep * math.cos(a)) for a in turn]
+    right += [(half + sweep - sweep * math.cos(a), low + slab + sweep - sweep * math.sin(a)) for a in turn]
+    right += [(wide, low + slab), (wide, low)]
     return [(x + px, pz) for px, pz in right] + [(x - px, pz) for px, pz in reversed(right)]
 
 
-STEM = 3.75
-solid("H", [upright(-STEM), upright(STEM)], 1.6, IVORY, bevel=0.12)
+STEM = WIDE / 2
+for x in (-STEM, STEM):
+    solid("Black", [black_key(x)], 1.5, EBONY, y=-1.0, bevel=0.08)
+
+# The black keys next to them are as on any piano.
+for x in (-STEM - WIDE, STEM + WIDE):
+    solid("Black", [block(x - 0.84, x + 0.84, -3.1, EDGE + 0.02, 0.22)], 1.5, EBONY, y=-1.0, bevel=0.13)
 
 # The bar is a wave, as a brush draws it: it swells in the middle of each curve and thins where it turns.
-reach, n = STEM - 0.55, 80
+reach, n = STEM - 0.45, 80
 middle, edge = [], []
 for i in range(n + 1):
     t = i / n
-    x, z = -reach + 2 * reach * t, -1.55 + 0.78 * math.sin(2 * math.pi * t)
-    slope = 0.78 * 2 * math.pi * math.cos(2 * math.pi * t) / (2 * reach)
+    high = 0.30
+    x, z = -reach + 2 * reach * t, -0.95 + high * math.sin(2 * math.pi * t)
+    slope = high * 2 * math.pi * math.cos(2 * math.pi * t) / (2 * reach)
     long = math.hypot(1, slope)
-    wide = 0.36 + 0.20 * math.sin(2 * math.pi * t) ** 2
+    wide = 0.30 + 0.06 * math.sin(2 * math.pi * t) ** 2
     middle.append((x - slope / long * wide, z + wide / long))
     edge.append((x + slope / long * wide, z - wide / long))
-solid("Wave", [middle + edge[::-1]], 1.3, IVORY, bevel=0.1)
+solid("Wave", [middle + edge[::-1]], 1.2, EBONY, y=-1.0, bevel=0.05)
 
-# The sun stands above it, with the eight rays of the Philippine flag.
-cz, disc = 2.55, 1.02
-solid("Sun", [[(disc * math.cos(2 * math.pi * i / 96), cz + disc * math.sin(2 * math.pi * i / 96)) for i in range(96)]], 1.4, GOLD, bevel=0.24)
-for k in range(8):
+# The red felt where the keys go into the wood, and the sun that rises there.
+solid("Felt", [[(-11, EDGE - 0.02), (11, EDGE - 0.02), (11, EDGE + 0.2), (-11, EDGE + 0.2)]], 0.9, FELT, y=-0.2, bevel=0.05)
+cz, disc = EDGE + 0.1, 1.42
+solid("Sun", [[(disc * math.cos(math.pi * i / 64), cz + disc * math.sin(math.pi * i / 64)) for i in range(65)]], 1.0, GOLD, y=1.2, bevel=0.16)
+for k in range(5):
     a = math.pi / 4 * k
     along, across = (math.cos(a), math.sin(a)), (-math.sin(a), math.cos(a))
     at = lambda r, w: (along[0] * r + across[0] * w, cz + along[1] * r + across[1] * w)
-    solid("Ray", [[at(1.30, -0.27), at(2.42, 0), at(1.30, 0.27)]], 1.0, GOLD, bevel=0.06)
+    ray = [at(1.82, -0.36), at(3.75, 0), at(1.82, 0.36)]
+    if k in (0, 4):
+        ray = [(x, max(z, cz)) for x, z in ray]
+    solid("Ray", [ray], 0.8, GOLD, y=1.2, bevel=0.06)
 
 world = bpy.data.worlds.new("World")
 scene.world = world
@@ -107,9 +134,10 @@ light((0, 6, 9), (14, 3), 700, (1.0, 0.96, 0.9))
 
 cam = bpy.data.objects.new("Camera", bpy.data.cameras.new("Camera"))
 scene.collection.objects.link(cam)
-cam.data.lens = 340
-cam.location = (0, -150, 20)
-cam.rotation_euler = (Vector((0, 0, 0)) - cam.location).to_track_quat("-Z", "Y").to_euler()
+cam.data.type = "ORTHO"
+cam.data.ortho_scale = 18
+cam.location = (0, -60, 0)
+cam.rotation_euler = (math.pi / 2, 0, 0)
 scene.camera = cam
 scene.render.engine = "CYCLES"
 scene.cycles.samples = 64

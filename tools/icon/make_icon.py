@@ -1,6 +1,6 @@
-"""Puts the rendered notes on their background and writes every size of the app icon.
+"""Puts the rendered keys on their background and writes every size of the app icon.
 
-    python make_icon.py OUT_DIR [manello|himanade]
+    python make_icon.py OUT_DIR
 """
 import os, sys
 import numpy as np
@@ -8,18 +8,9 @@ from PIL import Image, ImageDraw, ImageFilter
 
 OUT = os.path.abspath(sys.argv[1])
 HERE = os.path.dirname(os.path.abspath(__file__))
-NAME = sys.argv[2] if len(sys.argv) > 2 else "manello"
-RES = os.path.join(HERE, "../../app/src", NAME, "res/drawable-nodpi")
+RES = os.path.join(HERE, "../../app/src/main/res/drawable-nodpi")
 N = 1296  # 12 pixels for each of the 108 dp of an adaptive icon
-# The letter is 50 dp: inside the 66 dp circle that no launcher ever cuts.
-LETTER = 50 * 12
-
-bars = Image.open(os.path.join(OUT, "bars.png")).convert("RGBA")
-bars = bars.crop(bars.getchannel("A").point(lambda a: 255 if a > 40 else 0).getbbox())
-scale = LETTER / max(bars.size)
-bars = bars.resize((round(bars.width * scale), round(bars.height * scale)), Image.LANCZOS)
-letter = Image.new("RGBA", (N, N))
-letter.paste(bars, ((N - bars.width) // 2, (N - bars.height) // 2))
+letter = Image.open(os.path.join(OUT, "bars.png")).convert("RGBA").resize((N, N), Image.LANCZOS)
 
 # The black lacquer of a grand piano: a soft light from above, and a warm one that comes back from the keys.
 y, x = np.mgrid[0:N, 0:N] / N - 0.5
@@ -29,16 +20,9 @@ def spot(cx, cy, wide, high):
     return np.exp(-((x - cx) ** 2 / (2 * wide * wide) + (y - cy) ** 2 / (2 * high * high)))[..., None]
 
 
-ground = np.array([9, 9, 11.0]) + spot(0, -0.24, 0.30, 0.17) * np.array([50, 50, 55.0]) + spot(0, 0.02, 0.2, 0.2) * np.array([26, 19, 10.0])
+ground = np.array([9, 9, 11.0]) + spot(0, -0.24, 0.30, 0.17) * np.array([50, 50, 55.0]) + spot(0, -0.08, 0.17, 0.15) * np.array([74, 46, 14.0])
 
-# The letter is mirrored in it, just under the feet of the M.
-feet = np.nonzero(np.asarray(letter.getchannel("A")).max(1) > 40)[0].max()
-mirror = letter.transpose(Image.FLIP_TOP_BOTTOM).transform((N, N), Image.AFFINE, (1, 0, 0, 0, 1, (N - 1 - feet) - feet - 8)).filter(ImageFilter.GaussianBlur(5))
-seen = np.asarray(mirror).astype(float)
-fade = np.clip(1 - (np.arange(N) - feet) / 190, 0, 1)[:, None, None] * (np.arange(N) > feet)[:, None, None]
-ground += seen[..., :3] * (seen[..., 3:] / 255) * fade * 0.32
-
-# A soft light around the keys lifts them off the black.
+# A soft light around the sun and the keys lifts them off the black.
 flat = np.asarray(letter).astype(float)
 halo = Image.fromarray((flat[..., :3] * flat[..., 3:] / 255).astype("uint8")).filter(ImageFilter.GaussianBlur(46))
 ground += np.asarray(halo).astype(float) * 0.16
