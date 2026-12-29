@@ -190,7 +190,7 @@ private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provid
                 onConnect = { isConnecting = true },
                 onWide = if (isPhone) ({ isWide = !isWide }) else null,
                 picture = model.behind(screen.song), pictureStrength = model.pictureStrength,
-                studio = studio, onShop = if (model.shop.isClean) null else onShop,
+                studio = studio, onShop = if (model.shop.isClean) null else onShop, onStage = model.look::changeStage,
             )
         }
     }

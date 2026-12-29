@@ -52,7 +52,7 @@ private class Ready(private val made: Shader) : ShaderBrush() {
 
 private val gradients = ThreadLocal.withInitial {
     object : LinkedHashMap<List<Number>, Ready>(64, 0.75f, true) {
-        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<List<Number>, Ready>) = size > 160
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<List<Number>, Ready>) = size > 400
     }
 }
 

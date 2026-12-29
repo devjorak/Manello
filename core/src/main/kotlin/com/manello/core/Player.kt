@@ -14,15 +14,16 @@ class Sample(val pitch: Int, val rate: Int, val data: ShortBuffer, val channels:
  * Plays a song through piano samples. [render] runs on the audio thread and owns the position,
  * so what is drawn always matches what is heard. Everything else may be called from any thread.
  */
-class Player(samples: List<Sample>, val sampleRate: Int) {
+class Player(
+    samples: List<Sample>, val sampleRate: Int,
+    /** Plays as a piano in a room, with dampers that take their time and a level that suits a phone. Without it, the bare recordings. */
+    private val isPiano: Boolean = false,
+) {
     private class Voice(val pitch: Int, val sample: Sample, val step: Double, val gain: Float, val key: Int, val fade: Float, val treble: Float) {
         val data: ShortBuffer = sample.data.duplicate()
         var at = 0.0
         var level = 1f
         var releasing = false
-
-        /** Without the pedal no other strings sing along, and a tone is thinner. */
-        var bloom = 1f
 
         /** The key is up, and how far the dampers are from the string decides how long it rings on. */
         var isUp = false
@@ -68,11 +69,7 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
     private val down = HashSet<Int>()
     private val caught = HashSet<Int>()
 
-    /** Which piano and room to hear. Null is the bare recording. */
-    @Volatile var sound: PianoSound? = null
-    private var voicing: PianoSound? = null
-    private var hall: Hall? = null
-    private var strings: OpenStrings? = null
+    private val hall = if (isPiano) Hall(sampleRate) else null
 
     /** How far the right pedal of a connected piano is down. */
     private var foot = 0f
@@ -245,17 +242,15 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
         val place = velocity.coerceIn(1, 127) / 127f * layers.size
         val layer = place.toInt().coerceAtMost(layers.size - 1)
         val s = layers[layer]
-        val voicing = voicing
         for (v in voices) if (v.pitch == pitch) v.releasing = true
         // The faintest string goes first when there are too many.
         if (voices.size >= MAX_VOICES) voices.minByOrNull { it.gain * it.level * maxOf(0.05, 1 - it.at / it.sample.frames).toFloat() }?.let(voices::remove)
         val step = Math.pow(2.0, (pitch - s.pitch) / 12.0) * s.rate / sampleRate
         val loudness = (velocity / 127f).let { it * it * 0.75f + 0.08f } * if (isSoft) 0.62f else 1f
         var treble = if (layers.size > 1) 0.72f + 0.6f * (place - layer) else 1f
-        if (voicing != null) treble *= voicing.treble
         if (isSoft) treble *= SOFTENED
         // Long bass strings take longer to stop. The shortest ones have no damper at all.
-        val fade = if (voicing == null) fade else {
+        val fade = if (!isPiano) fade else {
             val seconds = if (pitch >= UNDAMPED) 0.9 else 0.17 - 0.11 * ((pitch - 21) / 68.0).coerceIn(0.0, 1.0)
             Math.exp(-1.0 / (sampleRate * seconds)).toFloat()
         }
@@ -272,13 +267,6 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
     /** Fills [out] with samples between -1 and 1, left and right by turns. */
     fun render(out: FloatArray) {
         val frames = out.size / 2
-        val wanted = sound
-        if (wanted != voicing) {
-            voicing = wanted
-            hall = wanted?.let { Hall(sampleRate, it) }
-            strings = wanted?.takeIf { it.singing > 0 }?.let { OpenStrings(sampleRate, it.singing) }
-        }
-        strings?.fit(out.size)
         while (true) (commands.poll() ?: break)()
         out.fill(0f)
         var done = 0
@@ -313,13 +301,13 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
         }
         hall?.add(out, 0, frames)
         val glide = 1 - Math.exp(-1.0 / (sampleRate * 0.08)).toFloat()
-        val loud = volume * (voicing?.gain ?: 1f)
+        val loud = volume
         for (i in 0 until frames) {
             gain += (loud - gain) * glide
             out[i * 2] *= gain
             out[i * 2 + 1] *= gain
         }
-        if (voicing != null) level(out, frames)
+        if (isPiano) level(out, frames)
         click(out)
         for (i in out.indices) {
             val x = out[i]
@@ -407,18 +395,12 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
     private fun isPedalled() = isPlaying && instrument == null && pedalAt(position) >= 0
 
     private fun mix(out: FloatArray, from: Int, count: Int) {
-        val depth = if (isPedalled()) 1f else foot
-        val thin = if (strings == null) 1f else THIN + (1 - THIN) * depth
-        val settle = 1 - Math.exp(-count / (sampleRate * 0.9)).toFloat()
         val it = voices.iterator()
         while (it.hasNext()) {
             val v = it.next()
-            v.bloom += (thin - v.bloom) * settle
             add(v, out, from, count)
             if (v.level < 0.0006f) it.remove()
         }
-        val strings = strings ?: return
-        strings.add(out, from, count, depth) { p -> voices.any { it.pitch == p && !it.releasing && !it.isUp } }
     }
 
     /** Adds one string. The curve between recorded points runs through four of them, which keeps high tones clean. */
@@ -438,7 +420,7 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
         v.data.get(tape, 0, length * channels)
         val tape = tape
         val right = channels - 1
-        val gain = v.gain * v.bloom * if (voicing == null) SCALE else VOICED
+        val gain = v.gain * if (!isPiano) SCALE else VOICED
         val going = if (v.releasing) v.fade else if (v.isUp) minOf(1f, if (ringing == fade) v.fade else maxOf(ringing, v.fade)) else 1f
         val split = splitAt
         for (i in from until from + count) {
@@ -478,15 +460,12 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
         const val SOFTENED = 0.3f
         const val SCALE = 0.9f / 32768f
 
-        /** The same with several strings, a room and a leveller around it. */
+        /** The same with a room and a leveller around it. */
         const val VOICED = 0.95f / 32768f
         const val LOUD = 0.5f
 
         /** Seconds the foot is up when it changes the pedal. */
         const val CHANGE = 0.06
-
-        /** How much of a long tone is left when no other string sings along. */
-        const val THIN = 0.55f
 
         /** Keys from here on up have no damper. */
         const val UNDAMPED = 90

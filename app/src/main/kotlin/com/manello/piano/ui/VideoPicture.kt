@@ -64,7 +64,7 @@ class VideoPicture(
     private val shape = plan.shape
     private val density = Density((width / shape.across).toFloat())
     private val measurer = TextMeasurer(createFontFamilyResolver(context), density, LayoutDirection.Ltr, 256)
-    private val sheet = if (plan.hasSheet) SheetStrip(song.score, song.analysis.fingering.notes, song.analysis.song.tempo, measurer, musicFont, stage.colours) else null
+    private val sheet = if (plan.hasSheet) SheetStrip(song.score, song.analysis.fingering.notes, song.analysis.song.tempo, measurer, musicFont, stage) else null
     private val face = pictures?.faceIn(picture)
     private val image = picture?.let { pictures?.load(it, 1200) }?.asImageBitmap()
 
@@ -103,7 +103,7 @@ class VideoPicture(
         if (!plan.hasHands) return null
         val v = view(time)
         val front = front(v)
-        return HandsFrame(look, v.first.toFloat(), (w / v.second).toFloat(), front / KEY_LENGTH.toFloat(), front + (keyTop - handTop), poses(time).map { shape(it, stage.colours) })
+        return HandsFrame(look, v.first.toFloat(), (w / v.second).toFloat(), front / KEY_LENGTH.toFloat(), front + (keyTop - handTop), poses(time).map { shape(it, stage.colours, time) })
     }
 
     private val scope = CanvasDrawScope()
@@ -171,6 +171,6 @@ class VideoPicture(
     fun DrawScope.paintNumbers(time: Double) {
         if (!plan.hasHands || !labels.fingers) return
         val v = view(time)
-        drawFingerNumbers(poses(time), v, front(v), measurer, stage.colours)
+        drawFingerNumbers(poses(time), v, front(v), measurer, stage.colours, time)
     }
 }

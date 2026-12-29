@@ -28,6 +28,9 @@ class Score(
         return maxOf(note.end, song.tempo.toSeconds(note.beat + note.beats))
     }
 
+    /** The chords the piece goes through. */
+    val harmonies: List<Harmony> by lazy { Harmonies.of(song) }
+
     private val hasOrnaments = notes.any { !it.note.isPrinted }
 
     /** The clef in force on a staff. */

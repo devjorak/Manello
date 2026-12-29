@@ -67,9 +67,12 @@ import com.manello.piano.ui.LocalWatermark
 import com.manello.piano.ui.Shop
 import com.manello.piano.ui.ShopDialog
 import com.manello.core.Pedal
-import com.manello.core.PianoSound
 import com.manello.piano.ui.TileStyle
+import com.manello.piano.ui.LocalStageLook
+import com.manello.piano.ui.SheetStyle
 import com.manello.piano.ui.StageLook
+import androidx.compose.ui.graphics.luminance
+import androidx.compose.ui.test.performTextReplacement
 import com.manello.piano.ui.StageScene
 import com.manello.piano.ui.Trail
 import com.manello.piano.ui.Transport
@@ -246,7 +249,7 @@ class ScreensTest {
     @Test @Config(qualifiers = LANDSCAPE) fun `song in landscape`() {
         val t = show("prelude-landscape", "prelude", 7.3)
         t.labels = NoteLabels(names = NameStyle.LETTERS)
-        compose.onNodeWithContentDescription("Options").performClick()
+        compose.onNodeWithText("Options").performClick()
         compose.onNodeWithText("Both").performClick()
         save("options-landscape")
         compose.onNodeWithContentDescription("Close").performClick()
@@ -362,10 +365,6 @@ class ScreensTest {
         compose.onNodeWithText("Petals").performClick()
         assertEquals(StageLook(NoteColours.ROSE, Effect.PETALS), look.stage)
         assertEquals(look.stage, StageLook.of(look.stage.code()))
-        compose.onNodeWithText("Piano").performClick()
-        save("piano-sound")
-        compose.onNodeWithText(PianoSound.FELT.title).performClick()
-        assertEquals(PianoSound.FELT, look.sound)
         compose.onNodeWithText("Picture").performClick()
         save("look")
         compose.onNodeWithText("Background picture").performTouchInput { click() }
@@ -390,6 +389,65 @@ class ScreensTest {
         // Kept by version 1.4, which had no tiles to choose from.
         assertEquals(StageLook(NoteColours.ROSE, Effect.PETALS), StageLook.of("ROSE,PETALS"))
         assertEquals(StageLook(), StageLook.of(""))
+    }
+
+    @Test fun `any colour can be mixed for each hand`() {
+        val look = FakeLook()
+        compose.setContent { App { LookPanel(look, LookTab.NOTES) {} } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("falling").fetchSemanticsNodes().isNotEmpty() }
+        compose.onNodeWithText("Your own colours").performClick()
+        assertTrue(look.stage.colours.isOwn)
+        val left = look.stage.colours.left
+        // The right hand goes first.
+        compose.onNodeWithText("Colour code").performScrollTo().performTextReplacement("#20C040")
+        assertEquals(androidx.compose.ui.graphics.Color(0xFF20C040), look.stage.colours.right)
+        assertEquals(left, look.stage.colours.left)
+        save("colours-own")
+        compose.onNodeWithText("Left hand").performScrollTo().performClick()
+        compose.onNodeWithContentDescription("Colour").performTouchInput { click(centerRight.copy(x = width * 0.66f)) }
+        val blue = look.stage.colours.left
+        assertTrue("$blue", blue.blue > blue.red && blue.blue > blue.green)
+        assertEquals(look.stage, StageLook.of(look.stage.code()))
+        // A ready pair does not throw the own one away.
+        compose.onNodeWithText("Rainbow").performScrollTo().performClick()
+        assertEquals(blue, look.stage.own!!.left)
+        assertEquals(look.stage, StageLook.of(look.stage.code()))
+    }
+
+    @Test fun `every colour can be read on paper and on a picture`() {
+        for (c in NoteColours.entries + NoteColours.own(androidx.compose.ui.graphics.Color(0xFF101040), androidx.compose.ui.graphics.Color.White)) for (hand in Hand.entries) for (t in 0..60 step 4) {
+            assertTrue("$c", c.ink(hand, t.toDouble()).luminance() < 0.19f)
+            assertTrue("$c", c.light(hand, t.toDouble()).luminance() > 0.33f)
+        }
+        val rainbow = NoteColours.RAINBOW
+        assertTrue(rainbow.of(Hand.LEFT, 0.0) != rainbow.of(Hand.LEFT, 20.0))
+        assertEquals(rainbow.of(Hand.LEFT, 3.0), rainbow.of(Hand.LEFT, 63.0))
+    }
+
+    @Test fun `both kinds of sheet, on a page and as a line`() {
+        val song = open("clair-de-lune")
+        val transport = FakeTransport(33.0)
+        var stage by mutableStateOf(StageLook(NoteColours.RAINBOW))
+        compose.setContent {
+            CompositionLocalProvider(LocalStageLook provides stage) {
+                val picture = pictures.matching("Claude Debussy").also { pictures.load(it, 1200) }
+                App { SongScreen(song, transport, musicFont, {}, {}, picture = picture, onStage = { stage = it }) }
+            }
+        }
+        for (style in SheetStyle.entries.reversed()) {
+            stage = stage.copy(sheet = style)
+            save("sheet-line-$style")
+            compose.onNodeWithText("Options").performClick()
+            compose.onNodeWithText("Sheet music").performScrollTo().performClick()
+            compose.onNodeWithText("Large").performScrollTo().performClick()
+            assertEquals(1.3f, stage.zoom)
+            compose.onNodeWithText("Medium").performScrollTo().performClick()
+            compose.onNodeWithContentDescription("Close").performClick()
+            save("sheet-page-$style")
+            compose.onNodeWithText("Options").performClick()
+            compose.onNodeWithText("Both").performScrollTo().performClick()
+            compose.onNodeWithContentDescription("Close").performClick()
+        }
     }
 
     @Test fun `choosing the ghoul's hands`() {
@@ -531,7 +589,7 @@ class ScreensTest {
         val studio = FakeStudio()
         val song = load("carousel")
         compose.setContent { App { SongScreen(song, FakeTransport(20.0), musicFont, {}, {}, picture = "candles", studio = studio, onShop = {}) } }
-        if (name.endsWith("small")) compose.onNodeWithContentDescription("Options").performClick() else compose.onNodeWithText("Options").performClick()
+        if (name.endsWith("small")) compose.onNodeWithText("Options").performClick() else compose.onNodeWithText("Options").performClick()
         save("options-$name")
         compose.onNodeWithText("Make a video").performClick()
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("preview").fetchSemanticsNodes().isNotEmpty() }
@@ -588,8 +646,6 @@ class ScreensTest {
     private class FakeLook : LookChoices {
         override var stage by mutableStateOf(StageLook())
         override fun changeStage(value: StageLook) { stage = value }
-        override var sound by mutableStateOf(PianoSound.CONCERT)
-        override fun changeSound(value: PianoSound) { sound = value }
         override var hands by mutableStateOf(HandLook())
         override fun changeHands(value: HandLook) { hands = value }
         override var picture by mutableStateOf(Pictures.AUTO)

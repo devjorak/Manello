@@ -25,11 +25,14 @@ import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.selection.selectable
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Surface
@@ -39,12 +42,16 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
@@ -52,7 +59,6 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.manello.core.HandLook
-import com.manello.core.PianoSound
 import com.manello.piano.BackgroundMusic
 import com.manello.piano.Pictures
 
@@ -63,11 +69,6 @@ interface LookChoices {
 
     val stage: StageLook get() = StageLook()
     fun changeStage(value: StageLook) = Unit
-
-    val sound: PianoSound get() = PianoSound.NATURAL
-
-    /** Changes the piano and lets it be heard. */
-    fun changeSound(value: PianoSound) = Unit
 
     val picture: String
     /** The piece that the picture is for, or null when it is for all without one of their own. */
@@ -102,7 +103,7 @@ interface LookChoices {
 }
 
 /** The parts of [LookPanel]. */
-enum class LookTab(val label: String) { HANDS("Hands"), NOTES("Notes"), SOUND("Piano"), PICTURE("Picture"), MUSIC("Music") }
+enum class LookTab(val label: String) { HANDS("Hands"), NOTES("Notes"), PICTURE("Picture"), MUSIC("Music") }
 
 @Composable
 fun LookPanel(choices: LookChoices, start: LookTab = LookTab.HANDS, onClose: () -> Unit) {
@@ -125,10 +126,6 @@ fun LookPanel(choices: LookChoices, start: LookTab = LookTab.HANDS, onClose: () 
                 when (tab) {
                     LookTab.HANDS -> WithPreview(choices, short) { HandChoices(choices.hands, choices::changeHands) }
                     LookTab.NOTES -> WithPreview(choices, short) { StageChoices(choices.stage, choices::changeStage) }
-                    LookTab.SOUND -> LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-                        item { Title("Piano sound", "A real Steinway concert grand, from soft to loud. Tap to hear it.") }
-                        items(PianoSound.entries, key = { it.name }) { s -> MusicLine(s.title, s.about, choices.sound == s) { choices.changeSound(s) } }
-                    }
                     LookTab.PICTURE -> LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
                         item { choices.pictureOf.let { Title(if (it == null) "Background picture" else "Picture of this piece", if (it == null) "For free play and for all pieces that have no picture of their own." else "Only for $it. Behind the music.") } }
                         item { PictureRow("pictures", choices.picture, choices::choosePicture, choices::pickPicture) }
@@ -168,16 +165,11 @@ private fun WithPreview(choices: LookChoices, short: Boolean, content: @Composab
 @Composable
 private fun StageChoices(look: StageLook, onChange: (StageLook) -> Unit) = Column {
     Label("Colours, left and right")
+    val own = look.own ?: NoteColours.own(Color(0xFFFF5FA2), Color(0xFF5FE3FF))
+    Pair(own, look.colours.isOwn, Modifier.fillMaxWidth().padding(horizontal = 16.dp), "Your own colours") { onChange(look.copy(colours = own, own = own)) }
+    if (look.colours.isOwn) Mixer(look.colours) { onChange(look.copy(colours = it, own = it)) }
     for (pair in NoteColours.entries.chunked(2)) Row(Modifier.padding(horizontal = 16.dp)) {
-        for (c in pair) Row(
-            Modifier.weight(1f).clip(RoundedCornerShape(14.dp)).selectable(look.colours == c, role = Role.RadioButton) { onChange(look.copy(colours = c)) }.heightIn(min = 52.dp).padding(horizontal = 6.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Row(Modifier.border(if (look.colours == c) 2.dp else 1.dp, if (look.colours == c) Palette.Gold else Palette.Line, RoundedCornerShape(10.dp)).padding(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
-                for (tint in listOf(c.left, c.right)) Box(Modifier.size(13.dp, 24.dp).background(tint, RoundedCornerShape(4.dp)))
-            }
-            Text(c.title, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium, color = if (look.colours == c) Palette.Gold else Palette.Ivory)
-        }
+        for (c in pair) Pair(c, look.colours == c, Modifier.weight(1f)) { onChange(look.copy(colours = c)) }
     }
     Label("Notes")
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -187,6 +179,76 @@ private fun StageChoices(look: StageLook, onChange: (StageLook) -> Unit) = Colum
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
         for (e in Effect.entries) FilterChip(look.effect == e, { onChange(look.copy(effect = e)) }, { Text(e.title) })
     }
+}
+
+/** One pair of colours to choose. A pair that flows shows all that it goes through. */
+@Composable
+private fun Pair(c: NoteColours, chosen: Boolean, modifier: Modifier, title: String = c.title, onClick: () -> Unit) = Row(
+    modifier.clip(RoundedCornerShape(14.dp)).selectable(chosen, role = Role.RadioButton, onClick = onClick).heightIn(min = 52.dp).padding(horizontal = 6.dp),
+    verticalAlignment = Alignment.CenterVertically,
+) {
+    Row(Modifier.border(if (chosen) 2.dp else 1.dp, if (chosen) Palette.Gold else Palette.Line, RoundedCornerShape(10.dp)).padding(5.dp), horizontalArrangement = Arrangement.spacedBy(3.dp)) {
+        if (c.flows) Box(Modifier.size(29.dp, 24.dp).background(Brush.horizontalGradient(c.samples), RoundedCornerShape(4.dp)))
+        else for (tint in c.samples) Box(Modifier.size(13.dp, 24.dp).background(tint, RoundedCornerShape(4.dp)))
+    }
+    Text(title, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium, color = if (chosen) Palette.Gold else Palette.Ivory)
+}
+
+/** Mixes any colour for each hand. */
+@Composable
+private fun Mixer(colours: NoteColours, onChange: (NoteColours) -> Unit) = Column(
+    Modifier.padding(horizontal = 20.dp, vertical = 6.dp).background(Palette.Raised, RoundedCornerShape(18.dp)).padding(horizontal = 16.dp, vertical = 12.dp),
+) {
+    var isLeft by rememberSaveable { mutableStateOf(false) }
+    val color = if (isLeft) colours.left else colours.right
+    fun use(c: Color) = onChange(if (isLeft) NoteColours.own(c, colours.right) else NoteColours.own(colours.left, c))
+    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (left in listOf(true, false)) FilterChip(isLeft == left, { isLeft = left }, { Text(if (left) "Left hand" else "Right hand") }, leadingIcon = {
+            Box(Modifier.size(18.dp).background(if (left) colours.left else colours.right, RoundedCornerShape(5.dp)))
+        })
+    }
+    // Grey has no hue, and black no strength. What the fingers chose must not be lost on the way through them.
+    var hsv by remember(isLeft) { mutableStateOf(hsv(color)) }
+    if (hex(mixed(hsv)) != hex(color)) hsv = hsv(color)
+    fun change(value: Triple<Float, Float, Float>) {
+        hsv = value
+        use(mixed(value))
+    }
+    val (hue, strength, light) = hsv
+    Band("Colour", hue / 360f, List(13) { Color.hsv(it * 30f % 360f, 1f, 1f) }) { change(Triple(it * 359.9f, strength, light)) }
+    Band("Strength", strength, listOf(Color.hsv(hue, 0f, light), Color.hsv(hue, 1f, light))) { change(Triple(hue, it, light)) }
+    Band("Brightness", (light - DARKEST) / (1 - DARKEST), listOf(Color.hsv(hue, strength, DARKEST), Color.hsv(hue, strength, 1f))) { change(Triple(hue, strength, DARKEST + it * (1 - DARKEST))) }
+    var text by remember(hex(color)) { mutableStateOf(hex(color)) }
+    OutlinedTextField(
+        text, { typed ->
+            text = typed.take(7)
+            colour(text)?.let { c -> use(hsv(c).let { (h, s, v) -> mixed(Triple(h, s, maxOf(v, DARKEST))) }) }
+        }, Modifier.padding(top = 4.dp).width(150.dp), label = { Text("Colour code") }, singleLine = true,
+    )
+}
+
+/** Darker notes could not be seen on the dark stage. */
+private const val DARKEST = 0.3f
+
+private fun mixed(hsv: Triple<Float, Float, Float>) = Color.hsv(hsv.first.coerceIn(0f, 360f), hsv.second.coerceIn(0f, 1f), hsv.third.coerceIn(0f, 1f))
+private fun hsv(color: Color) = FloatArray(3).also { android.graphics.Color.colorToHSV(color.toArgb(), it) }.let { Triple(it[0], it[1], it[2]) }
+
+/** A slider on a band of the colours it leads to. */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+private fun Band(name: String, value: Float, colours: List<Color>, onChange: (Float) -> Unit) = Column(Modifier.padding(top = 8.dp)) {
+    Text(name, style = MaterialTheme.typography.labelLarge, color = Palette.Muted)
+    Slider(
+        value.coerceIn(0f, 1f), onChange, Modifier.fillMaxWidth().height(40.dp).describe(name),
+        thumb = { Box(Modifier.size(28.dp).background(Palette.Ivory, CircleShape).padding(3.dp).background(at(colours, value), CircleShape)) },
+        track = { Box(Modifier.fillMaxWidth().height(18.dp).background(Brush.horizontalGradient(colours), CircleShape)) },
+    )
+}
+
+private fun at(colours: List<Color>, value: Float): Color {
+    val x = value.coerceIn(0f, 1f) * (colours.size - 1)
+    val i = x.toInt().coerceAtMost(colours.size - 2)
+    return lerp(colours[i], colours[i + 1], x - i)
 }
 
 @Composable

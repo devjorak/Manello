@@ -296,7 +296,9 @@ fun SongScreen(
     studio: VideoStudio? = null,
     /** Offers to remove the watermark. Null when that is done. */
     onShop: (() -> Unit)? = null,
+    onStage: (StageLook) -> Unit = {},
 ) {
+    val stage = LocalStageLook.current
     var filming by rememberSaveable { mutableStateOf(false) }
     var picked by rememberSaveable { mutableStateOf<View?>(null) }
     var details by remember { mutableStateOf(startWithDetails) }
@@ -328,7 +330,7 @@ fun SongScreen(
                             SheetLine(song.score, notes, tempo, { transport.time }, musicFont, transport::seek, Modifier.fillMaxWidth().height(sheetHeight))
                         }
                         if (view == View.SHEET) {
-                            SheetPage(song.score, notes, tempo, { transport.time }, transport.isPlaying, musicFont, transport::seek, Modifier.fillMaxSize())
+                            SheetPage(song.score, notes, tempo, { transport.time }, transport.isPlaying, musicFont, transport::seek, Modifier.fillMaxSize()) { onStage(stage.copy(zoom = it)) }
                         } else {
                             Stage(
                                 song.scene, { transport.time }, transport::seek, transport::press, transport::lift,
@@ -343,11 +345,11 @@ fun SongScreen(
                             )
                         }
                     }
-                    if (view == View.SHEET && LocalWatermark.current) Watermark(Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 10.dp).size(140.dp, 24.dp), Palette.Ink)
+                    if (view == View.SHEET && LocalWatermark.current) Watermark(Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 10.dp).size(140.dp, 24.dp), if (stage.sheet == SheetStyle.PAPER) Palette.Ink else Palette.Ivory)
                 }
                 if (!short) Controls(song, transport) { options = true }
             }
-            if (options) Options(song, transport, view, { picked = it }, if (short) onLook else null, onConnect, if (studio != null) ({ filming = true }) else null, onShop) { options = false }
+            if (options) Options(song, transport, view, { picked = it }, if (short) onLook else null, onConnect, if (studio != null) ({ filming = true }) else null, onShop, onStage) { options = false }
         }
         editing?.let { index -> song.analysis.fingering.notes.getOrNull(index)?.let { FingerPicker(song, it, index, transport) { editing = null } } }
         if (details) Details(song, transport, onHandSize) { details = false }
@@ -355,7 +357,7 @@ fun SongScreen(
         if (studio != null) {
             if (filming) {
                 BackHandler { filming = false }
-                VideoPanel(song, transport.time, transport.speed, transport.loop, transport.labels, picture, pictureStrength, musicFont, { filming = false; studio.make(it) }, { filming = false }, onShop)
+                VideoPanel(song, transport.time, transport.speed, transport.loop, transport.labels, picture, pictureStrength, musicFont, { filming = false; studio.make(it) }, { filming = false }, onShop, onStage)
             }
             studio.state?.let { VideoDialog(it, studio) }
         }
@@ -487,7 +489,7 @@ private fun Speed(song: LoadedSong, transport: Transport) {
 
 /** Everything that can be set about playing this piece, in words and in one place. */
 @Composable
-private fun Options(song: LoadedSong, transport: Transport, view: View, onView: (View) -> Unit, onLook: (() -> Unit)?, onConnect: () -> Unit, onVideo: (() -> Unit)?, onShop: (() -> Unit)?, onClose: () -> Unit) {
+private fun Options(song: LoadedSong, transport: Transport, view: View, onView: (View) -> Unit, onLook: (() -> Unit)?, onConnect: () -> Unit, onVideo: (() -> Unit)?, onShop: (() -> Unit)?, onStage: (StageLook) -> Unit, onClose: () -> Unit) {
     BackHandler(onBack = onClose)
     Box(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         Box(Modifier.fillMaxSize().background(Color.Black.copy(alpha = 0.55f)).clickable(onClickLabel = "Close", onClick = onClose))
@@ -527,6 +529,11 @@ private fun Options(song: LoadedSong, transport: Transport, view: View, onView: 
                         }
                     }
                     item { Choices("Show", null, View.entries, view, { it.label }, onView) }
+                    if (view != View.FALLING) item {
+                        val stage = LocalStageLook.current
+                        SheetChoices(stage, onStage)
+                        if (view == View.SHEET) Choices("Size of the notes", "Or pull two fingers apart on the sheet.", ZOOMS, ZOOMS.minBy { Math.abs(it.first - stage.zoom) }, { it.second }) { onStage(stage.copy(zoom = it.first)) }
+                    }
                     item {
                         // The hand you practise goes silent, so you play it and the app plays the other one.
                         Choices("Practise", "The app plays the other hand.", listOf(emptySet(), setOf(Hand.LEFT), setOf(Hand.RIGHT)), transport.muted, {
@@ -591,6 +598,15 @@ private fun Options(song: LoadedSong, transport: Transport, view: View, onView: 
     }
 }
 
+private val ZOOMS = listOf(0.8f to "Small", 1f to "Medium", 1.3f to "Large", 1.7f to "Very large")
+
+/** White paper, or the animated sheet. */
+@Composable
+internal fun SheetChoices(stage: StageLook, onStage: (StageLook) -> Unit) {
+    Choices("Style of the sheet", if (stage.sheet == SheetStyle.LIGHT) "Lights jump from note to note, over your picture." else "Black on white, as in print.", SheetStyle.entries, stage.sheet, { it.title }) { onStage(stage.copy(sheet = it)) }
+    if (stage.sheet == SheetStyle.LIGHT) SwitchLine("Chord names", "Above the notes, such as Am7", stage.hasChords) { onStage(stage.copy(hasChords = it)) }
+}
+
 /** A line that leads somewhere else. */
 @Composable
 internal fun Way(title: String, detail: String?, icon: androidx.compose.ui.graphics.vector.ImageVector, onClick: () -> Unit) = Row(
@@ -653,7 +669,7 @@ private fun FingerPicker(song: LoadedSong, note: PlayedNote, index: Int, transpo
                                 val chosen = note.hand == hand && note.finger == f
                                 Surface(
                                     { if (chosen) onClose() else pick(hand, f) }, Modifier.size(48.dp).describe("${if (hand == Hand.LEFT) "Left" else "Right"} finger $f"),
-                                    shape = CircleShape, color = if (chosen) colours.of(hand) else Palette.Raised, contentColor = if (chosen) Palette.Ink else colours.of(hand),
+                                    shape = CircleShape, color = if (chosen) colours.of(hand, note.note.start) else Palette.Raised, contentColor = if (chosen) Palette.Ink else colours.of(hand, note.note.start),
                                 ) { Box(contentAlignment = Alignment.Center) { Text("$f", style = MaterialTheme.typography.titleLarge) } }
                             }
                         }
