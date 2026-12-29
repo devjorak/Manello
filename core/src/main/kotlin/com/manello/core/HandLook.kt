@@ -21,7 +21,7 @@ enum class HandStyle(
     CARTOON("Cartoon", GLOVES, "Arm", ARMS, Finish.DRAWN),
     CAT("Cat", FURS, "Stripes", STRIPES, Finish.NATURAL),
     ROBOT("Robot", METALS, "Lights", LIGHTS, Finish.SHINY),
-    SKELETON("Skeleton", BONES, "", emptyList(), Finish.NATURAL);
+    SKELETON("Skeleton", BONES, "Cuff", CUFFS, Finish.DRAWN);
 
     val file = "hand-${name.lowercase()}"
 
@@ -61,7 +61,7 @@ data class HandLook(val style: HandStyle = HandStyle.SLIM, val colour: Int = 1, 
             HandStyle.CARTOON -> Tint("", mix(main.shaded, 0x101018, 0.55), mix(main.shaded, 0x101018, 0.7)) to pick!!
             HandStyle.CAT -> CLAW to pick!!
             HandStyle.ROBOT -> pick!! to RUBBER
-            HandStyle.SKELETON -> main to main
+            HandStyle.SKELETON -> pick!! to COAT
         }
         val all = when (finish) {
             Finish.NEON -> {
@@ -186,6 +186,11 @@ private val CLAWS = listOf(
     Tint("Black", 0x2C2A34, 0x08070B), Tint("Blood", 0xC01428, 0x4E0410), Tint("Bone", 0xFFFDF4, 0xB4A696), Tint("Violet", 0x7A48D8, 0x2E1468), Tint("Silver", 0xE6EDF6, 0x6E7C94),
 )
 
+private val CUFFS = listOf(
+    Tint("Wine", 0xC2304E, 0x701430), Tint("Violet", 0x9466E0, 0x4A2C90), Tint("Sea", 0x3FB4A8, 0x176460), Tint("Royal", 0x4A78E0, 0x213C92), Tint("Moss", 0x7EA050, 0x3E5828), Tint("Gold", 0xF2BE4A, 0xA06A18), Tint("White", 0xFFFFFF, 0xB4BCD6),
+)
+
+private val COAT = Tint("Coat", 0x3A3644, 0x15121C)
 private val IRON = Tint("Iron", 0x676B77, 0x15161B)
 private val WHITE = Tint("White", 0xFFFFFF, 0xC0C8DE)
 private val NAVY = Tint("Navy", 0x3E568F, 0x1E2A52)

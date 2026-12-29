@@ -149,7 +149,7 @@ for line in (pathlib.Path(__file__).parent / "catalog.tsv").read_text().splitlin
     key, section, title, composer, tempo, typesetter, licence, folder = line.split("\t")
     rows.append("\t".join((key, section, title, composer, typesetter, licence, folder)))
     if (source / key / "score.mxl").exists():
-        print(f"{key:24}{sheet.pack(source / key / 'score.mxl', assets / f'{key}.mxl')} notes")
+        print(f"{key:24}{sheet.pack(source / key / 'score.mxl', assets / f'{key}.mxl', None if tempo == '-' else float(tempo))} notes")
         continue
     trill = "above" if composer in FROM_ABOVE else ""
     length, missed = pack(source / key / "out.midi", assets / f"{key}.mid", title, None if tempo == "-" else float(tempo), trill)

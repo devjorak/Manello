@@ -1,8 +1,7 @@
 package com.manello.core
 
-import kotlin.math.PI
 import kotlin.math.abs
-import kotlin.math.sin
+import kotlin.math.pow
 
 /**
  * Plays a score the way it asks to be played, and not like a machine: loudness marks and the hairpins between them,
@@ -14,7 +13,7 @@ class Performance(private val style: Style = Style()) {
     enum class Tune { TOP, LOW, EVEN }
 
     class Style(
-        /** How much the beat bends within a phrase, from 0 to 1. */
+        /** How freely a person plays this, from 0, which is a machine, to 1: how much the beat bends within a phrase, and how the hands breathe. */
         val rubato: Double = 0.0,
         /** How loud a score begins that doesn't say, as a velocity. */
         val level: Int = 70,
@@ -38,7 +37,16 @@ class Performance(private val style: Style = Style()) {
         val moved = if (timed) Pace.retime(song, tempo(song)) else song
         // Somebody's own playing already has its touch.
         if (song.touch == Touch.PLAYED) return moved
-        return moved.withNotes(phrase(moved, loudness(moved)).sortedWith(noteOrder))
+        return moved.withNotes(touch(moved, phrase(moved, loudness(moved))).sortedWith(noteOrder))
+    }
+
+    private var known: Pair<Song, List<Phrase>>? = null
+
+    /** The phrases don't move when the tempo does, so they are found once. */
+    private fun phrases(song: Song): List<Phrase> {
+        known?.let { (s, p) -> if (s.marks === song.marks && s.notes.size == song.notes.size) return p }
+        val leads = leaders(song)
+        return Phrasing.of(song, song.notes.filterIndexed { i, _ -> leads[i] }).also { known = song to it }
     }
 
     // Time
@@ -93,13 +101,23 @@ class Performance(private val style: Style = Style()) {
         }
 
         if (style.rubato > 0) {
-            val whole = song.measures.filter { !it.isUpbeat }
-            for (group in whole.chunked(4)) {
-                val from = group.first().beat
-                val to = group.last().let { it.beat + it.beats }
-                if (isDone(from + 0.7, to)) continue
-                // A phrase wants to go on, leans into its middle and breathes at its end.
-                over(from, to) { x -> 1 + style.rubato * (0.055 * sin(PI * x) - 0.02 - 0.10 * maxOf(0.0, (x - 0.86) / 0.14)) }
+            val free = freedom(song, f.size)
+            val phrases = phrases(song)
+            for ((i, p) in phrases.withIndex()) {
+                // What a phrase takes, it gives back: it is as long as the bars it is written in, and the music never drifts from its tempo.
+                if (isDone(p.from + 0.7, p.to)) continue
+                val cells = (p.from / CELL).toInt()..((p.to / CELL).toInt() - 1).coerceAtMost(f.size - 1)
+                if (cells.isEmpty()) continue
+                // Two phrases often belong together. The second one closes.
+                val close = p.close * if (i % 2 == 1 || i == phrases.size - 1) 1.0 else 0.75
+                for (c in cells) {
+                    val x = p.place((c + 0.5) * CELL)
+                    val arch = 0.095 * (1 - (2 * abs(x - 0.52)).pow(2.0)) - 0.055 * (1 - x / 0.12).coerceAtLeast(0.0)
+                    val breath = 0.24 * close * ((x - 0.8) / 0.2).coerceAtLeast(0.0).pow(1.6)
+                    free[c] += style.rubato * (arch - breath)
+                }
+                val gain = cells.sumOf { 1 / free[it] } / cells.count()
+                for (c in cells) f[c] *= free[c] * gain
             }
         }
         if (style.ending > 0 && !slowed) {
@@ -109,6 +127,23 @@ class Performance(private val style: Style = Style()) {
         }
         for (i in f.indices) f[i] = f[i].coerceIn(0.35, 1.6)
         return f
+    }
+
+    /** The small unevenness of a living beat: it wanders, waits a moment for the top of a line, and takes time for a wide leap. */
+    private fun freedom(song: Song, size: Int): DoubleArray {
+        val free = DoubleArray(size) { 1 + (0.4 + style.rubato) * (0.012 * Chance.drift(it * CELL, 6.0, 1) + 0.008 * Chance.drift(it * CELL, 1.0, 2)) }
+        val leads = leaders(song)
+        val tune = song.notes.filterIndexed { i, n -> leads[i] && !n.isGrace }.distinctBy { it.beat }
+        for (p in phrases(song)) {
+            val top = tune.filter { it.beat > p.from + 0.3 && it.beat < p.to - 0.3 }.maxByOrNull { it.pitch + it.beats } ?: continue
+            val at = (top.beat / CELL).toInt()
+            for (c in at..(at + 1).coerceAtMost(size - 1)) if (c in free.indices) free[c] -= 0.05 * style.rubato
+        }
+        for ((a, b) in tune.zipWithNext()) if (abs(a.pitch - b.pitch) >= 9 && b.beat - a.beat < 4) {
+            val before = ((b.beat - 0.01) / CELL).toInt()
+            if (before in free.indices) free[before] -= 0.045 * style.rubato
+        }
+        return free
     }
 
     /** Words that change the speed. */
@@ -253,6 +288,8 @@ class Performance(private val style: Style = Style()) {
         val leadBeats = DoubleArray(lead.size) { song.notes[lead[it]].beat }
         val sums = DoubleArray(lead.size + 1).also { s -> for (i in lead.indices) s[i + 1] = s[i] + song.notes[lead[i]].pitch }
         fun place(beat: Double) = leadBeats.binarySearch(beat).let { if (it >= 0) it else -it - 1 }
+        val phrases = if (style.rubato > 0) phrases(song) else emptyList()
+        val again = echoes(song, phrases, lead)
 
         return song.notes.mapIndexed { i, n ->
             val staff = staffOf(n)
@@ -288,11 +325,31 @@ class Performance(private val style: Style = Style()) {
                 said.any { it.sort == Sort.TENUTO } -> 4.0
                 else -> 0.0
             }
+            if (phrases.isNotEmpty()) {
+                val at = phrases.binarySearchBy(n.beat + 1e-3) { it.from }.let { if (it >= 0) it else -it - 2 }.coerceAtLeast(0)
+                val x = phrases[at].place(n.beat)
+                val more = (3 + 5 * style.rubato) * (if (leads[i]) 1.0 else 0.75)
+                // A phrase grows towards its middle and is let go at its end.
+                v += more * (1 - (2 * abs(x - 0.58)).pow(2.0)) - more * 0.6
+                // What was just said is said again more quietly.
+                if (again[at]) v -= 5
+                // A note from outside the key pulls at the ear.
+                if (!inKey(n.pitch, bar.fifths) && n.beats >= 0.5) v += 3
+                v += 2.5 * Chance.drift(n.beat, 5.0, 3 + staff)
+            }
             // No two strokes of a hand are quite the same.
-            v += ((Math.round(n.beat * 48) * 7919 + n.pitch * 104_729) and 1023) / 1023.0 * 3 - 1.5
+            v += Chance.at(Math.round(n.beat * 48) * 128 + n.pitch, 5) * 3
             n.copy(velocity = Math.round(v).toInt().coerceIn(20, 124))
         }
     }
+
+    /** Phrases whose tune is the same as that of one shortly before. */
+    private fun echoes(song: Song, phrases: List<Phrase>, lead: List<Int>): BooleanArray {
+        val tunes = phrases.map { p -> lead.map { song.notes[it] }.filter { it.beat >= p.from - 1e-3 && it.beat < p.to - 1e-3 }.map { it.pitch to Math.round((it.beat - p.from) * 12) } }
+        return BooleanArray(phrases.size) { i -> tunes[i].size >= 4 && (maxOf(0, i - 2) until i).any { j -> tunes[i].take(tunes[i].size * 3 / 4) == tunes[j].take(tunes[i].size * 3 / 4) } }
+    }
+
+    private fun inKey(pitch: Int, fifths: Int) = ((pitch - 7 * fifths) % 12 + 12) % 12 in SCALE
 
     /** The notes that nothing on their staff is above, or below for a tune in the bass. */
     private fun leaders(song: Song): BooleanArray {
@@ -342,7 +399,57 @@ class Performance(private val style: Style = Style()) {
         }
     }
 
+    /**
+     * What tells a hand from a machine: the tune comes a hair before what goes with it, the fingers of a chord
+     * don't land in the same instant, and joined notes melt into each other.
+     */
+    private fun touch(song: Song, notes: List<Note>): List<Note> {
+        if (style.rubato <= 0) return notes
+        val leads = leaders(song.withNotes(notes))
+        val phrases = phrases(song)
+        val chords = notes.indices.groupBy { Math.round(notes[it].beat * 48) }
+        val slurs = song.marks.filter { it.sort == Sort.SLUR && it.end > it.beat }.groupBy { it.staff }.mapValues { (_, list) -> list.sortedBy { it.beat } }
+        val openings = phrases.map { Math.round(it.from * 48) }.toSet()
+        val lean = DoubleArray(notes.size)
+        for ((place, chord) in chords) {
+            val isAlone = chord.size == 1
+            // Where a phrase begins, the bass may lead the tune in. Everywhere else the tune is first.
+            val opens = style.rubato >= 0.5 && place in openings
+            for (staff in 0..1) {
+                val mine = chord.filter { staffOf(notes[it]) == staff && !notes[it].isGrace }.sortedBy { notes[it].pitch }
+                for ((k, i) in mine.withIndex()) {
+                    var t = Chance.at(place * 128 + notes[i].pitch, 7) * (0.003 + 0.004 * style.rubato)
+                    if (!isAlone) {
+                        if (leads[i]) t -= if (opens) 0.0 else 0.008 + 0.014 * style.rubato
+                        else if (staff == 1 && opens && k == 0) t -= 0.012 + 0.014 * style.rubato
+                        // The fingers of a chord land from the lowest to the highest.
+                        if (mine.size > 2) t += (k - (mine.size - 1) / 2.0) * (0.002 + 0.003 * style.rubato)
+                    }
+                    lean[i] = t.coerceIn(-0.035, 0.03)
+                }
+            }
+        }
+        // A key has to come up before it can go down again.
+        val next = DoubleArray(notes.size) { Double.MAX_VALUE }
+        val seen = HashMap<Int, Int>()
+        for (i in notes.indices.sortedBy { notes[it].start }) {
+            seen.put(notes[i].pitch, i)?.let { if (notes[i].start > notes[it].start + 0.01) next[it] = notes[i].start + lean[i] }
+        }
+        return notes.mapIndexed { i, n ->
+            if (n.sound != null) return@mapIndexed n
+            val length = n.end - n.start
+            val list = slurs[staffOf(n)].orEmpty()
+            val at = list.binarySearchBy(n.beat + 1e-3) { it.beat }.let { if (it >= 0) it else -it - 2 }
+            val joined = !n.isGrace && list.subList(maxOf(0, at - 5), at + 1).any { (it.voice == 0 || it.voice == n.voice) && it.beat <= n.beat + 1e-3 && it.end > n.beat + n.beats - 0.02 }
+            val hold = if (joined) minOf(0.035, length * 0.12) * (1 + 0.4 * Chance.at(Math.round(n.beat * 48) * 128 + n.pitch, 8)) else 0.0
+            val linger = minOf(lean[i] + hold, next[i] - 0.012 - n.end)
+            n.copy(lean = if (n.start + lean[i] < 0) 0.0 else lean[i], linger = maxOf(linger, -length * 0.5))
+        }
+    }
+
     companion object {
+        private val SCALE = setOf(0, 2, 4, 5, 7, 9, 11)
+
         /** Quarter notes in one step of the changing tempo. */
         internal const val CELL = 0.25
 

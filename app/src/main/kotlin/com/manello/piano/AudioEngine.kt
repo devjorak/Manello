@@ -158,7 +158,6 @@ class AudioEngine(private val context: Context) {
                 names.map { name ->
                     pool.submit(
                         Callable {
-                            while (isWaiting && !cancelled()) Thread.sleep(50)
                             if (cancelled()) return@Callable
                             var from = 0
                             var size = 0
@@ -310,8 +309,13 @@ class AudioEngine(private val context: Context) {
             begin((frames * format.getInteger(MediaFormat.KEY_CHANNEL_COUNT) * 2).toInt())
             val info = MediaCodec.BufferInfo()
             var fed = false
-            val giveUp = System.nanoTime() + PATIENCE
+            var giveUp = System.nanoTime() + PATIENCE
             while (true) {
+                // The phone is busy with something that somebody waits for.
+                while (isWaiting) {
+                    Thread.sleep(50)
+                    giveUp = System.nanoTime() + PATIENCE
+                }
                 if (System.nanoTime() > giveUp) throw IOException("The decoder stopped answering")
                 if (!fed) {
                     val i = decoder.dequeueInputBuffer(5_000)

@@ -329,54 +329,60 @@ class Anime(Flesh):
 
 
 class Cartoon(Flesh):
-    """A puffy glove with three darts, a rolled cuff, and a thin arm."""
+    """A slim white glove from the days of ink and paint: round tips, three darts, a soft rolled cuff, and a thin arm."""
 
-    triangles = 11000
-    thick = (1.24, 1.40, 1.56, 2.02)
-    broad = 1.16
+    triangles = 13000
+    thick = (0.98, 1.05, 1.14, 1.50)
+    broad = 0.98
     tendons = 0
-    knuckles = 1.0
-    arm = (18.0, 24.0)
-    fork = 3
+    knuckles = 0.35
+    arm = (12.0, 16.0)
+    fork = 4
 
     def palm(self, P):
         f = super().palm(P)
-        f = melt(f, limb(P, (0, 30, 2), (4, 66, 3), 25, 27, 0.62), 10)
-        q = (P - np.array([1.0, 0, -3])) * np.array([1, 1, 1 / 0.86])
-        cuff = np.sqrt((np.sqrt(q[..., 0] ** 2 + q[..., 2] ** 2) - 19.5) ** 2 + q[..., 1] ** 2) - 8.0
-        return np.maximum(np.minimum(f, cuff), -8.5 - P[..., 1])
+        f = melt(f, limb(P, (0, 28, 1), (4, 62, 2), 18, 22, 0.62), 10)
+        # Slim at the wrist, so that the cuff stands out.
+        f = -melt(-f, 15.5 + 0.95 * np.maximum(P[..., 1] - 7, 0) - np.abs(P[..., 0] - 1), 5)
+        # The cuff is a roll of cloth with soft folds.
+        q = (P - np.array([1.0, -1.5, -3])) * np.array([1, 1, 1 / 0.84])
+        angle = np.arctan2(q[..., 2], q[..., 0])
+        around = np.sqrt(q[..., 0] ** 2 + q[..., 2] ** 2)
+        cuff = np.sqrt((around - 17.5) ** 2 + (q[..., 1] * 0.86) ** 2) - (7.4 + 0.45 * np.cos(angle * 9))
+        return np.maximum(np.minimum(f, cuff), -11.0 - P[..., 1])
 
     def first(self, P):
         out = []
-        for a, b in (((-15, 44), (-19, 76)), ((-1, 42), (-1.5, 80)), ((13, 42), (16, 75))):
-            # Each dart lies just on the back of the glove.
-            out.append(np.maximum(limb(P, (*a, 14), (*b, 14), 2.0, 2.5, 8.0), self.palm(P) - 1.5))
+        for a, b in (((-14, 38), (-18.5, 77)), ((-0.5, 36), (-1.5, 82)), ((12.5, 37), (15.5, 77))):
+            # Each dart lies just on the back of the glove, and gets thin towards the wrist.
+            out.append(np.maximum(limb(P, (*a, 14), (*b, 14), 0.75, 1.75, 8.0), self.palm(P) - 0.8))
         return np.minimum.reduce(out)
 
     def second(self, P):
-        return np.maximum(limb(P, (1, 4, -3), (6, -270, -3), 15.0, 21, 0.8), P[..., 1] + 1)
+        return np.maximum(limb(P, (1, 0, -3), (6, -270, -3), 9.0, 13.5, 0.85), P[..., 1] + 4)
+
+
+def ragged(angle, teeth, seed):
+    """An edge torn into points of different length, from 0 to 1 around a wrist."""
+    x = (angle / (2 * np.pi) + 0.5) * teeth
+    i = np.floor(x)
+    size = lambda k: 0.45 + 0.55 * np.abs(np.sin((k % teeth) * 12.9898 + seed))
+    return (1 - np.abs(2 * (x - i) - 1)) * size(i)
 
 
 class Cat(Flesh):
-    """Soft paws with claws and stripes."""
+    """The slender paw of a cat from an animated film: sharp little claws, tabby stripes that fade out, and a ruff at the wrist."""
 
-    triangles = 13000
-    thick = (1.26, 1.42, 1.58, 1.95)
-    broad = 1.18
+    triangles = 24000
+    thick = (1.02, 1.05, 1.12, 1.42)
+    broad = 1.0
     tendons = 0
-    arm = (25.0, 40.0)
-    fork = 3
-
-    def finger(self, P, c):
-        f = super().finger(P, c)
-        return f + self.fur(P)
+    knuckles = 0.5
+    arm = (17.0, 31.0)
+    fork = 4
 
     def palm(self, P):
-        return melt(super().palm(P), limb(P, (0, 28, 1), (4, 64, 2), 25, 28, 0.66), 10) + self.fur(P)
-
-    def fur(self, P):
-        x, y, z = P[..., 0], P[..., 1], P[..., 2]
-        return 0.45 * np.sin(x * 1.1 + 1.7 * np.sin(y * 0.23)) * np.sin(y * 0.55 + 2 * np.sin(x * 0.31 + z * 0.4))
+        return melt(super().palm(P), limb(P, (0, 28, 1), (4, 62, 2), 18, 21, 0.62), 10)
 
     def first(self, P):
         out = []
@@ -384,21 +390,41 @@ class Cat(Flesh):
             _, pts, r = self.chains[c]
             along, side, up = axes_of(pts[-2], pts[-1])
             tip = np.array(pts[-1], float)
-            out.append(limb(P, tip - along * 3 + up * 7.0, tip + along * 7.5 + up * 3.0, 3.3, 0.8))
+            # A claw comes out of the fur and curves down.
+            bow = [tip + along * (r[3] * 0.1) + up * r[3] * 0.66, tip + along * (r[3] + 1.4) + up * r[3] * 0.62, tip + along * (r[3] + 5.0) + up * r[3] * 0.30]
+            if c == 0:
+                bow[1:] = [bow[1] + (0, 0, 1.6), bow[2] + (0, 0, 4.2)]
+            out.append(np.minimum(limb(P, bow[0], bow[1], 2.5, 1.9), limb(P, bow[1], bow[2], 1.9, 0.35)))
+        # The ruff: two layers of pointed locks that lie towards the hand.
+        q = (P - np.array([1.0, 0, -3])) * np.array([1, 1, 1 / 0.80])
+        angle = np.arctan2(q[..., 2], q[..., 0])
+        around = np.sqrt(q[..., 0] ** 2 + q[..., 2] ** 2)
+        for root, size, teeth, seed, r in ((-20, 32, 13, 1.0, 21.0), (-34, 32, 11, 4.0, 23.5), (-50, 32, 12, 2.2, 25.0)):
+            lock = ragged(angle, teeth, seed)
+            y = P[..., 1]
+            t = np.clip((y - root) / size, 0, 1)
+            shell = np.abs(around - (15.0 + (r - 15.0) * np.sqrt(t) + 2.2 * np.sin(t * np.pi) + 0.7 * np.sin(angle * teeth) * t)) - 1.7
+            out.append(np.maximum(np.maximum(shell, (y - root - size * (0.52 + 0.48 * lock)) * 0.5), root - 10 - y))
         return np.minimum.reduce(out)
 
     def second(self, P):
         out = []
-        for y, w in ((52, 3.4), (34, 4), (14, 4.4), (-4, 5), (-24, 5), (-46, 6), (-70, 7), (-96, 8), (-124, 8), (-152, 8), (-180, 8)):
-            bend = np.abs(P[..., 0] - 2) * 0.35
-            out.append(np.abs(P[..., 1] - y - bend) - w * (1 - np.clip(np.abs(P[..., 0] - 2) / 60, 0, 0.8)))
+        x, y = P[..., 0] - 2, P[..., 1]
+        # Stripes come from both sides and end in a point before the middle.
+        for at, w, inner in ((58, 3.8, 6), (41, 4.0, 4), (24, 3.8, 7), (-72, 5.5, 3), (-94, 6, 5), (-116, 6.5, 3), (-144, 7, 5), (-174, 7, 3), (-204, 7, 5)):
+            across = np.abs(x)
+            bend = at + across * 0.42
+            out.append(np.abs(y - bend) - w * np.clip((across - inner) / 13, 0, 1))
+        out.append(np.abs(x) - np.where(y < -60, 2.4 * np.clip((-60 - y) / 40, 0, 1), -1))
         for c in range(1, 5):
             _, pts, _ = self.chains[c]
             a, b = np.array(pts[0], float), np.array(pts[1], float)
-            along = (b - a) / np.linalg.norm(b - a)
-            for t in (0.25, 0.75):
-                out.append(np.maximum(np.abs((P - (a + (b - a) * t)) @ along) - 3.2, norm((P - (a + (b - a) * t))) - 17))
-        return np.maximum(np.minimum.reduce(out), self.skin(P) - 0.55)
+            along, side, up = axes_of(a, b)
+            for t in (0.42, 0.78):
+                q = P - (a + (b - a) * t)
+                across = np.abs(q @ side)
+                out.append(np.maximum(np.abs(q @ along + across * 0.3) - 2.3 * np.clip((across - 0.4) / 5, 0, 1), norm(q) - 14))
+        return np.maximum(np.minimum.reduce(out), self.skin(P) - 0.28)
 
 
 # ---- Hands of separate parts --------------------------------------------------------------------
@@ -438,71 +464,147 @@ def between(a, b, u, v):
     return a + d * u, b - d * v
 
 
+def lathe(P, a, b, profile, edge=0.7):
+    """A turned piece from a to b. [profile] gives its radius for places from 0 to 1."""
+    a, b = np.array(a, float), np.array(b, float)
+    d = b - a
+    size = np.linalg.norm(d)
+    q = P - a
+    y = q @ d / size
+    around = norm(q - (y / size)[..., None] * d)
+    d = np.stack([(around - profile(np.clip(y / size, 0, 1)) + edge) * 0.94, np.abs(y - size / 2) - size / 2 + edge], -1)
+    return norm(np.maximum(d, 0)) + np.minimum(d.max(-1), 0) - edge
+
+
+def cuff(P, root, front, r, flare, teeth, seed, depth, thick=1.0):
+    """Torn cloth around the wrist. It opens towards the hand and falls in folds."""
+    q = (P - np.array([1.5, 0, -3])) * np.array([1, 1, 1 / 0.76])
+    y = P[..., 1]
+    angle = np.arctan2(q[..., 2], q[..., 0])
+    t = np.clip((y - root) / (front - root), 0, 1.2)
+    wide = r + flare * t ** 1.6 + (0.5 + 1.9 * t) * np.sin(angle * 5 + seed) + 0.8 * t * np.sin(angle * 11 + seed * 2)
+    shell = (np.abs(np.sqrt(q[..., 0] ** 2 + q[..., 2] ** 2) - wide) - thick) * 0.8
+    return np.maximum(np.maximum(shell, (y - front + depth * ragged(angle, teeth, seed)) * 0.55), root - y)
+
+
 class Robot(Parts):
+    """An android from science fiction: slim shells over a dark frame, with light in the seams."""
+
+    triangles = 19000
+
     def build(self):
         out = []
 
         def add(bone, colour, f, *args):
             out.append((lambda P: f(P, *args), bone, colour))
+
+        def shell(P, a, b, wa, wb, thick, lift, edge):
+            """A plate over the back of a finger, chamfered at both sides."""
+            _, side, up = axes_of(a, b)
+            f = block(P, a, b, wa, wb, thick, edge)
+            q = P - np.array(a, float)
+            return np.maximum(np.maximum(f, lift - q @ up), (np.abs(q @ side) + q @ up - (wa + thick) * 0.80) * 0.707)
 
         for c, (_, pts, r) in enumerate(chains):
             for j in range(3):
                 bone = 1 + c * 3 + j
-                a, b = between(pts[j], pts[j + 1], 5.4 if j or c else 8, 5.0 if j < 2 else 0.2)
-                along, side, up = axes_of(pts[j], pts[j + 1])
-                wa, wb = r[j] * 1.02, r[j + 1] * 1.02
-                add(bone, 0, block, a, b, wa, wb, r[j + 1] * 0.92, 2.6 if j < 2 else 3.6)
-                # A strip of light on top, and a dark hinge.
-                s, e = between(a, b, 5, 5 if j < 2 else 8)
-                add(bone, 1, block, s + up * (r[j + 1] * 0.92), e + up * (r[j + 1] * 0.92), 1.7, 1.7, 1.2, 0.3)
-                add(bone if j else 0, -1, disc, pts[j], side, r[j] * 0.70, r[j] * 0.95)
+                w0, w1 = r[j] * 0.86, r[j + 1] * 0.84
+                _, side, up = axes_of(pts[j], pts[j + 1])
+                # The frame.
+                a, b = between(pts[j], pts[j + 1], 1.0, 1.0 if j < 2 else 2.5)
+                add(bone, -1, limb, a - up * 0.8, b - up * 0.8, w0 * 0.62, w1 * 0.62)
+                # The shell on it. The last one closes around the fingertip.
+                a, b = between(pts[j], pts[j + 1], 5.6 if j or c else 9, 4.6 if j < 2 else -0.6)
+                if j < 2:
+                    add(bone, 0, shell, a, b, w0, w1, r[j + 1] * 0.86, -r[j + 1] * 0.34, 1.5)
+                else:
+                    add(bone, 0, lathe, a, b, lambda t, w0=w0, w1=w1: w0 * (1 - 0.18 * t) * np.sqrt(np.clip(1 - np.clip((t - 0.55) / 0.52, 0, 1) ** 2.4, 0.02, 1)), 1.2)
+                # A thin seam of light, and a hinge with a cap on either side.
+                if j < 2:
+                    s, e = between(a, b, 3.5, 4.5)
+                    add(bone, 1, block, s + up * r[j + 1] * 0.86, e + up * r[j + 1] * 0.86, 0.85, 0.7, 0.8, 0.25)
+                add(bone if j else 0, -1, disc, pts[j], side, r[j] * 0.56, r[j] * 0.80, 0.8)
+                add(bone if j else 0, 0, disc, np.array(pts[j]) + side * r[j] * 0.80, side, r[j] * 0.40, 1.0, 0.5)
+                add(bone if j else 0, 0, disc, np.array(pts[j]) - side * r[j] * 0.80, side, r[j] * 0.40, 1.0, 0.5)
         for i, (_, k, *_) in enumerate(FINGERS):
-            root = [(-12, 15, 2), (-4, 14, 3), (4.5, 14, 3), (13, 15, 1)][i]
-            a, b = between(root, k, 0, 8.5)
-            add(0, 0, block, a, b, 4.6, 9.2 - i * 0.3, 7.6, 2.2)
-        add(0, -1, limb, (-4, 22, -4), (4, 70, -3), 17, 25, 0.24)
-        add(0, 0, limb, (-14, 22, -8), (-30, 36, -9), 9.5, 7.5)
-        add(0, 0, disc, (0, 34, 9.5), (0, 0.06, 1), 11.0, 3.4, 1.2)
-        add(0, 1, disc, (0, 34, 11.4), (0, 0.06, 1), 6.6, 2.4, 1.0)
-        add(0, -1, disc, (0, 6, -2), (0, 1, 0), 14.5, 7)
-        add(0, 0, limb, (1, -10, -3), (6, -270, -3), 20, 36, 0.78)
-        add(0, 1, ring, (1, -7, -3), (0, 1, 0), 15.5, 1.5)
-        for y in (-22, -29):
-            add(0, 1, lambda P, y=y: np.maximum(limb(P, (1, -10, -3), (6, -270, -3), 21.4, 37.4, 0.78), np.abs(P[..., 1] - y) - 1.6))
+            # Four slim plates on the back of the hand. Light runs between them to the knuckles.
+            root = [(-9.5, 24, 5), (-3, 22, 6.2), (4, 22, 6), (10.5, 23.5, 4.4)][i]
+            a, b = between(root, (k[0], k[1], k[2] + 1.2), 0, 7.6)
+            add(0, 0, block, a, b, 2.9, 7.6 - i * 0.35, 4.6, 1.6)
+            a, b = between((root[0], root[1], root[2] - 6), (k[0], k[1], k[2] - 3.5), 0, 4)
+            add(0, -1, limb, a, b, 4, 5.6 - i * 0.2)
+            if i:
+                k0 = FINGERS[i - 1][1]
+                r0 = [(-9.5, 24, 5), (-3, 22, 6.2), (4, 22, 6)][i - 1]
+                m0, m1 = [(np.array(u, float) + np.array(v, float)) / 2 for u, v in ((r0, root), (k0, k))]
+                a, b = between(m0, m1, 14, 13)
+                add(0, 1, limb, a - np.array([0, 0, 1.8]), b - np.array([0, 0, 1.8]), 0.9, 1.3)
+        add(0, -1, limb, (-3, 24, -4), (4, 66, -4), 13, 21, 0.22)
+        # The ball of the thumb, a core that glows on the back of the hand, and the wrist.
+        add(0, 0, limb, (-12, 20, -7), (-23, 31, -8), 7.4, 6.2)
+        add(0, 0, disc, (0.5, 17.5, 6), (0, 0.10, 1), 9.6, 4.2, 1.3)
+        add(0, -1, disc, (0.5, 17.5, 7.0), (0, 0.10, 1), 6.6, 4.0, 0.6)
+        add(0, 1, disc, (0.5, 17.5, 8.4), (0, 0.10, 1), 3.9, 3.4, 0.8)
+        add(0, -1, limb, (0.5, 14, -2.5), (1, -20, -3), 10.0, 11.0, 0.86)
+        for y in (3.5, -1.5, -6.5):
+            add(0, 0 if y != -1.5 else 1, ring, (1, y, -2.8), (0, 1, 0), 11.6, 1.7 if y != -1.5 else 1.1)
+        # The arm: a dark core, an armour of plates, and seams of light.
+        core = lambda P: limb(P, (1, -14, -3), (6, -270, -3), 13.0, 25.0, 0.80)
+        add(0, -1, core)
+
+        def plate(P, y0, y1, grow, gap):
+            f = limb(P, (1, -14, -3), (6, -270, -3), 13.0 + grow, 25.0 + grow, 0.80)
+            y = P[..., 1]
+            slope = y - np.abs(P[..., 0] - 2) * 0.35
+            f = np.maximum(f, np.maximum(slope - y0, y1 - slope) * 0.9)
+            return np.maximum(f, gap - np.abs(P[..., 0] - 1.5 - (-y - 14) * 0.02))
+
+        for y0, y1, grow, gap in ((-15, -52, 3.6, 0), (-56, -120, 4.6, 1.9), (-124, -200, 5.0, 1.9), (-204, -262, 5.4, 1.9)):
+            add(0, 0, plate, y0, y1, grow, gap)
+        add(0, 1, lambda P: np.maximum(np.maximum(core(P) - 2.2, np.abs(P[..., 0] - 1.5 - (-P[..., 1] - 14) * 0.02) - 1.0), P[..., 1] + 56))
         return out
 
 
 class Skeleton(Parts):
+    """Drawn like the bones of a musician who plays on after death: long, thin and pointed, in a torn cuff."""
+
+    triangles = 19000
+
     def build(self):
         out = []
-
-        def bone_piece(P, a, b, ra, rm, rb):
-            m = (np.array(a) + np.array(b)) / 2
-            f = np.minimum(limb(P, a, m, ra * 0.78, rm), limb(P, m, b, rm, rb * 0.78))
-            side = axes_of(a, b)[1]
-            for at, r in ((a, ra), (b, rb)):
-                for s in (-1, 1):
-                    f = melt(f, ball(P, np.array(at) + side * s * r * 0.42, r * 0.80), 2.4)
-            return f
 
         def add(bone, colour, f, *args):
             out.append((lambda P: f(P, *args), bone, colour))
 
+        def shaft(ra, rm, rb):
+            """Slim in the middle, with a head at both ends that flares out late."""
+            return lambda t: rm + np.where(t < 0.5, ra - rm, rb - rm) * np.abs(2 * t - 1) ** 3.2
+
         for c, (_, pts, r) in enumerate(chains):
             for j in range(3):
-                k = 0.80
-                end = r[j + 1] * k
-                u, v = r[j] * k + 0.4, (end + 0.4) if j < 2 else 3.2
-                a, b = between(pts[j], pts[j + 1], u, v)
-                add(1 + c * 3 + j, 0, bone_piece, a, b, r[j] * k * 0.94, r[j + 1] * 0.42, end if j < 2 else 3.0)
+                k = 0.60 if c else 0.54
+                ra, rb = r[j] * k, r[j + 1] * k
+                if j < 2:
+                    a, b = between(pts[j], pts[j + 1], 0.9 if j or c else 3, 0.9)
+                    add(1 + c * 3 + j, 0, lathe, a, b, shaft(ra, min(ra, rb) * 0.60, rb * 1.04), 1.1)
+                else:
+                    # The last bone runs out in a point.
+                    a, b = between(pts[j], pts[j + 1], 0.9, -1.6)
+                    b = b + np.array([0, 0, 1.6 if c else 3.6])
+                    add(1 + c * 3 + j, 0, lathe, a, b, lambda t, ra=ra: ra * (0.66 + 0.34 * np.clip(1 - t / 0.22, 0, 1) ** 2) * (1 - np.clip((t - 0.25) / 0.75, 0, 1) ** 1.5 * 0.86), 0.5)
         for i, (_, k, *_) in enumerate(FINGERS):
-            root = [(-11, 27, 0), (-3, 28, 2), (5, 27, 1.5), (13, 25, 0)][i]
-            a, b = between(root, k, 0, 7.4)
-            add(0, 0, bone_piece, a, b, 6.4, 3.4, 7.2 - i * 0.3)
-        for x, y, z, r in ((-12, 14, -1, 5.6), (-3.5, 16.5, 2, 6.0), (5, 15.5, 1.5, 5.4), (13, 13, 0, 5.4), (-8, 3, 0, 6.2), (2, 3.5, 1, 6.0), (11, 2.5, 0, 5.4)):
-            add(0, 0, ball, (x, y, z), r)
-        add(0, 0, bone_piece, (-6, -13, -2), (-12, -262, -3), 9.5, 5.6, 9)
-        add(0, 0, bone_piece, (11, -12, -2), (20, -262, -3), 6.8, 4.6, 9)
+            root = [(-10.5, 15, 1), (-3.2, 16, 3), (4.4, 15.5, 2.6), (11.6, 13.5, 0.6)][i]
+            a, b = between(root, k, 0, 0.9)
+            add(0, 0, lathe, a, b, shaft(5.3, 3.0, [5.5, 5.6, 5.3, 4.7][i]), 1.4)
+        # Smooth stones make the wrist.
+        for x, y, z, rx, ry, rz in ((-12.5, 7, -1, 7.2, 8.6, 6.4), (-3, 8.5, 1.6, 6.6, 8.8, 7), (5.8, 8, 1.2, 6.4, 8.4, 6.6), (13.2, 5.5, -1, 6.2, 8.0, 6)):
+            add(0, 0, lambda P, x=x, y=y, z=z, k=np.array([rx, ry, rz]): (norm((P - np.array([x, y, z], float)) / k) - 1) * k.min())
+        add(0, 0, lathe, (-5, -4, -2), (-8, -36, -3), shaft(7, 4.4, 6), 1.2)
+        add(0, 0, lathe, (9, -4, -2), (11, -36, -3), shaft(5.6, 3.6, 6), 1.2)
+        # The cuff in two torn layers, and a dark sleeve that goes up the arm.
+        add(0, 1, cuff, -34, 9, 15.5, 10.5, 9, 1.3, 13.0)
+        add(0, 1, cuff, -40, -6, 17.0, 14.0, 8, 4.1, 15.0)
+        add(0, -1, lambda P: np.maximum(limb(P, (1.5, -30, -3), (6, -270, -3), 14.6, 26.0, 0.76), P[..., 1] + 32))
         return out
 
 
@@ -513,7 +615,7 @@ PAINT = {
     "slim": (SKIN, NAIL, NAIL), "strong": (SKIN, NAIL, NAIL), "glam": (SKIN, (0.80, 0.02, 0.05), (0.9, 0.6, 0.2)), "anime": ((1, 0.80, 0.70), (1, 1, 1), (0.05, 0.09, 0.27)),
     "ghoul": ((0.86, 0.82, 0.85), (0.01, 0.01, 0.015), (0.12, 0.12, 0.14)),
     "cartoon": ((0.9, 0.9, 0.92), (0.1, 0.1, 0.14), (0.04, 0.04, 0.06)), "cat": ((1.0, 0.53, 0.2), (1, 0.95, 0.85), (0.7, 0.2, 0.05)),
-    "robot": ((0.75, 0.8, 0.88), (0.1, 0.9, 1.0), (0.06, 0.07, 0.1)), "skeleton": ((0.95, 0.88, 0.75),) * 3,
+    "robot": ((0.75, 0.8, 0.88), (0.1, 0.9, 1.0), (0.06, 0.07, 0.1)), "skeleton": ((0.95, 0.94, 0.90), (0.35, 0.06, 0.12), (0.02, 0.02, 0.03)),
 }
 shape = STYLES[STYLE]()
 surface = shape.surface

@@ -471,8 +471,9 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
             val whole = Notation.tidy(picked, wish)
             val song = Simplifier.simplify(whole, chosen)
             val kind = id + (if (chosen == Level.ORIGINAL) "" else "-$chosen") + (if (wish == Reading()) "" else "-${wish.meter}-${wish.scale}")
+            // What came with this version of the app fits its pieces. What an older one kept may not.
             val chosenFingers = library.ownFingers(kind, size)
-            val known = chosenFingers?.first ?: library.plan(kind, size) ?: if (size == HandSize.MEDIUM && chosen == Level.ORIGINAL) songs.plan(id) else null
+            val known = chosenFingers?.first ?: (if (size == HandSize.MEDIUM && kind == id) songs.plan(id) else null) ?: library.plan(kind, size)
             val analysis = Analyzer.analyze(song, size, known) { !isActive }
             if (!isActive) throw CancellationException()
             this@AppModel.kind = kind
