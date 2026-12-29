@@ -249,7 +249,7 @@ class ScreensTest {
     @Test @Config(qualifiers = LANDSCAPE) fun `song in landscape`() {
         val t = show("prelude-landscape", "prelude", 7.3)
         t.labels = NoteLabels(names = NameStyle.LETTERS)
-        compose.onNodeWithText("Options").performClick()
+        compose.onNodeWithContentDescription("Options").performClick()
         compose.onNodeWithText("Both").performClick()
         save("options-landscape")
         compose.onNodeWithContentDescription("Close").performClick()
@@ -361,8 +361,8 @@ class ScreensTest {
         compose.onNodeWithText("Notes").performClick()
         compose.waitUntil(10_000) { compose.onAllNodesWithTag("falling").fetchSemanticsNodes().isNotEmpty() }
         save("notes")
-        compose.onNodeWithText("Violet and rose").performClick()
-        compose.onNodeWithText("Petals").performClick()
+        compose.onNodeWithText("Violet and rose").performScrollTo().performClick()
+        compose.onNodeWithText("Petals").performScrollTo().performClick()
         assertEquals(StageLook(NoteColours.ROSE, Effect.PETALS), look.stage)
         assertEquals(look.stage, StageLook.of(look.stage.code()))
         compose.onNodeWithText("Picture").performClick()
@@ -589,7 +589,7 @@ class ScreensTest {
         val studio = FakeStudio()
         val song = load("carousel")
         compose.setContent { App { SongScreen(song, FakeTransport(20.0), musicFont, {}, {}, picture = "candles", studio = studio, onShop = {}) } }
-        if (name.endsWith("small")) compose.onNodeWithText("Options").performClick() else compose.onNodeWithText("Options").performClick()
+        if (name.endsWith("small")) compose.onNodeWithContentDescription("Options").performClick() else compose.onNodeWithText("Options").performClick()
         save("options-$name")
         compose.onNodeWithText("Make a video").performClick()
         compose.waitUntil(20_000) { compose.onAllNodesWithTag("preview").fetchSemanticsNodes().isNotEmpty() }
