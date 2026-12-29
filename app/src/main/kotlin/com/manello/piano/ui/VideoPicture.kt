@@ -81,7 +81,7 @@ class VideoPicture(
     private val widest = generateSequence(plan.from) { it + 0.5 }.takeWhile { it <= maxOf(plan.to, plan.from + 8) }.maxOf { song.scene.camera.viewAt(it, minWidth).second }
     private val isWide = shape == VideoShape.WIDE
     private val keyHeight = minOf(w / widest.toFloat() * KEY_LENGTH.toFloat() * 1.12f, h * if (isWide) 0.31f else 0.29f)
-    private val handRoom = if (plan.hasHands) keyHeight * (if (isWide) 0.62f else 0.88f) else h * 0.02f
+    private val handRoom = if (plan.hasHands) keyHeight * (if (isWide) 0.72f else 0.95f) else h * 0.02f
 
     /** The buttons and words of the sites cover the lowest part of an upright video. */
     private val margin = if (shape == VideoShape.TALL) h * 0.075f else 0f

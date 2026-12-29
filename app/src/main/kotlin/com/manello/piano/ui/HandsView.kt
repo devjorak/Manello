@@ -15,6 +15,7 @@ import android.os.HandlerThread
 import android.os.SystemClock
 import android.util.Log
 import android.view.TextureView
+import com.manello.core.Finish
 import com.manello.core.Hand
 import com.manello.core.HandLook
 import com.manello.core.HandModel
@@ -252,6 +253,8 @@ internal class HandsPainter(assets: AssetManager) {
         GLES20.glUniform4fv(u("finish"), 1, frame.look.surface(), 0)
         GLES20.glUniform1f(u("effect"), frame.look.effect)
         GLES20.glUniform1f(u("time"), time)
+        GLES20.glUniform4fv(u("joints"), 9, style.model.folds, 0)
+        GLES20.glUniform1f(u("folds"), if (frame.look.style.hasFolds) 1f else 0f)
         val sx = frame.scaleX
         val sy = frame.scaleY
         val bottom = -(height - frame.front) / sy
@@ -273,13 +276,16 @@ internal class HandsPainter(assets: AssetManager) {
             GLES20.glUniform3fv(u("glow"), 1, hand.glow, 0)
             GLES20.glFrontFace(if (right) GLES20.GL_CCW else GLES20.GL_CW)
             GLES20.glDisable(GLES20.GL_CULL_FACE)
-            pass(style, mode = 2f, outline = 0f, shadow = 1f)
+            // Three shadows, each a little smaller, make one with a soft edge.
+            pass(style, mode = 2f, outline = 2.6f, shadow = 1f)
+            pass(style, mode = 2f, outline = 1.1f, shadow = 2f)
+            pass(style, mode = 2f, outline = -0.4f, shadow = 3f)
             GLES20.glEnable(GLES20.GL_CULL_FACE)
             GLES20.glCullFace(GLES20.GL_BACK)
             pass(style, mode = 0f, outline = 0f, shadow = 0f)
             // The ink comes last and only fills what is still open, so that it never shows through glass.
             GLES20.glCullFace(GLES20.GL_FRONT)
-            pass(style, mode = 1f, outline = 1.6f / sx.coerceIn(0.8f, 3f), shadow = 0f)
+            pass(style, mode = 1f, outline = (if (frame.look.finish == Finish.NATURAL) 1.15f else 1.6f) / sx.coerceIn(0.8f, 3f), shadow = 0f)
         }
         GLES20.glDisable(GLES20.GL_CULL_FACE)
         GLES20.glDisable(GLES20.GL_DEPTH_TEST)

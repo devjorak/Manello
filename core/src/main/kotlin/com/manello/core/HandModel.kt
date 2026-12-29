@@ -15,6 +15,21 @@ class HandModel private constructor(data: ByteBuffer) {
     internal val heads: Array<DoubleArray>
     internal val tails: Array<DoubleArray>
 
+    /** Where the skin of the fingers folds, seen from above: x, y, and the direction of the finger there. */
+    val folds: FloatArray by lazy {
+        val out = FloatArray(FOLDS.size * 4)
+        for ((i, b) in FOLDS.withIndex()) {
+            val x = tails[b][0] - heads[b - 1][0]
+            val y = tails[b][1] - heads[b - 1][1]
+            val long = Math.hypot(x, y)
+            out[i * 4] = heads[b][0].toFloat()
+            out[i * 4 + 1] = heads[b][1].toFloat()
+            out[i * 4 + 2] = (x / long).toFloat()
+            out[i * 4 + 3] = (y / long).toFloat()
+        }
+        out
+    }
+
     /** Per vertex: position (3 floats), normal and colour (4 signed bytes), bones (4 bytes), weights (4 bytes). */
     val vertices: ByteBuffer
 
@@ -56,6 +71,9 @@ class HandModel private constructor(data: ByteBuffer) {
     companion object {
         const val BONES = 16
         const val STRIDE = 24
+
+        /** The bones after the last joint of the thumb and the last two joints of every finger. */
+        private val FOLDS = intArrayOf(3, 5, 6, 8, 9, 11, 12, 14, 15)
 
         private val loaded = java.util.concurrent.ConcurrentHashMap<HandStyle, HandModel>()
 

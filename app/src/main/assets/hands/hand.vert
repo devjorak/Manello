@@ -10,7 +10,7 @@ uniform vec4 view;           // left edge, front edge (y) in millimetres, then s
 uniform float lift;          // how much height shows as a shift up the screen
 uniform float mirror;        // -1 for the left hand
 uniform float outline;       // millimetres to grow along the normal
-uniform float shadow;        // 1 flattens the hand onto the keys
+uniform float shadow;        // above 0 flattens the hand onto the keys. Each softer layer lies on the one before
 
 varying vec3 vNormal;
 varying vec3 vWorld;
@@ -34,7 +34,7 @@ void main() {
         // Light from the front left throws the shadow back and to the right.
         w.x += mirror * w.z * 0.30;
         w.y += w.z * 0.34;
-        w.z = 0.0;
+        w.z = (shadow - 1.0) * 0.6;
     }
     vPlace = position;
     vWorld = w;

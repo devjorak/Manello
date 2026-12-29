@@ -36,9 +36,11 @@ In "Play the piano", tap "Write sheet music" and play on the screen or on a conn
 
 ## Hands, picture and music
 
-The button with the brush opens three pages:
+The button with the brush opens five pages:
 
-- Hands: eight kinds, from slim pianist hands to anime, cartoon, cat, robot and skeleton hands, in many colours and with finishes such as glass, neon and galaxy. All of them share one skeleton, so they all play with the same fingers.
+- Hands: nine kinds, from slim pianist hands to anime, cartoon, cat, robot, skeleton and ghoul hands, in many colours and with finishes such as glass, neon and galaxy. All of them share one skeleton, so they all play with the same fingers.
+- Notes: six kinds of falling notes, from ornate baroque glass to neon, in seven pairs of colours and with effects such as star dust, sparks and petals.
+- Piano: a recorded Steinway B in five rooms and characters, from a concert hall to soft felt.
 - Picture: "Match the piece" shows the composer. Users can also pick their own photo.
 - Music: a piece from the app or the user's own song, cut to the part they like. It plays on the first screen and in free play, and in pieces too if they want.
 
@@ -69,6 +71,7 @@ The comfort weights in `Hands.kt` were learned from about 6,800 finger numbers t
 - `core`: plain Kotlin with no Android in it. File readers, fingering, score layout, hand movement and the sound mixer.
 - `app`: the Android app, written with Jetpack Compose.
 
+- `tools/sounds`: turns the piano recordings into the files the app plays.
 - `tools/hands`: models the hands in Blender without opening its window. `python model_hand.py OUT_DIR STYLE` writes `hand-STYLE.bin` for the app and `hand-STYLE.blend` to look at. It needs the `bpy`, `numpy` and `scikit-image` packages.
 - `tools/icon`: renders the app icon in Blender.
 - `tools/pictures`: draws the concert hall, candlelight and moonlight pictures in Blender, and prepares the portraits of the composers.

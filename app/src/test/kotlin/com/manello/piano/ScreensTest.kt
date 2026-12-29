@@ -65,6 +65,8 @@ import com.manello.piano.ui.LocalWatermark
 import com.manello.piano.ui.Shop
 import com.manello.piano.ui.ShopDialog
 import com.manello.core.Pedal
+import com.manello.core.PianoSound
+import com.manello.piano.ui.TileStyle
 import com.manello.piano.ui.StageLook
 import com.manello.piano.ui.StageScene
 import com.manello.piano.ui.Trail
@@ -329,6 +331,10 @@ class ScreensTest {
         compose.onNodeWithText("Petals").performClick()
         assertEquals(StageLook(NoteColours.ROSE, Effect.PETALS), look.stage)
         assertEquals(look.stage, StageLook.of(look.stage.code()))
+        compose.onNodeWithText("Piano").performClick()
+        save("piano-sound")
+        compose.onNodeWithText(PianoSound.FELT.title).performClick()
+        assertEquals(PianoSound.FELT, look.sound)
         compose.onNodeWithText("Picture").performClick()
         save("look")
         compose.onNodeWithText("Background picture").performTouchInput { click() }
@@ -339,6 +345,29 @@ class ScreensTest {
         compose.onNodeWithText("Music").performClick()
         compose.onNodeWithText("Calm mix").performClick()
         assertEquals(BackgroundMusic.MIX, look.music)
+    }
+
+    @Test fun `every tile can be chosen, kept and read back`() {
+        val look = FakeLook()
+        compose.setContent { App { LookPanel(look, LookTab.NOTES) {} } }
+        compose.waitUntil(10_000) { compose.onAllNodesWithTag("falling").fetchSemanticsNodes().isNotEmpty() }
+        for (t in TileStyle.entries) {
+            compose.onNodeWithText(t.title).performScrollTo().performClick()
+            assertEquals(t, look.stage.tile)
+            assertEquals(look.stage, StageLook.of(look.stage.code()))
+        }
+        // Kept by version 1.4, which had no tiles to choose from.
+        assertEquals(StageLook(NoteColours.ROSE, Effect.PETALS), StageLook.of("ROSE,PETALS"))
+        assertEquals(StageLook(), StageLook.of(""))
+    }
+
+    @Test fun `choosing the ghoul's hands`() {
+        val look = FakeLook()
+        compose.setContent { App { LookPanel(look) {} } }
+        compose.onNodeWithTag("hand styles").performScrollToNode(hasText("Ghoul"))
+        compose.onNodeWithText("Ghoul").performClick()
+        assertEquals(HandStyle.GHOUL, look.hands.style)
+        save("hands-ghoul")
     }
 
     @Test fun `choosing hands`() {
@@ -518,6 +547,8 @@ class ScreensTest {
     private class FakeLook : LookChoices {
         override var stage by mutableStateOf(StageLook())
         override fun changeStage(value: StageLook) { stage = value }
+        override var sound by mutableStateOf(PianoSound.CONCERT)
+        override fun changeSound(value: PianoSound) { sound = value }
         override var hands by mutableStateOf(HandLook())
         override fun changeHands(value: HandLook) { hands = value }
         override var picture by mutableStateOf(Pictures.AUTO)

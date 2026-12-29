@@ -154,7 +154,7 @@ fun Stage(
 
         val widest = window?.invoke(minWidth)?.second ?: minWidth
         val keyHeight = minOf(keyboardHeight(maxHeight, hasBigKeys), maxWidth * (KEY_LENGTH / widest).toFloat())
-        val handRoom = if (hands != null) keyHeight * (if (hasBigKeys) 0.7f else 0.85f) else 0.dp
+        val handRoom = if (hands != null) keyHeight * (if (hasBigKeys) 0.8f else 1f) else 0.dp
         val top = maxHeight - keyHeight - handRoom
 
         // Keys get shorter when more of them are in view, so that hands keep their shape.

@@ -16,6 +16,7 @@ enum class HandStyle(
     SLIM("Slim", SKINS, "Nails", NAILS, Finish.NATURAL),
     STRONG("Strong", SKINS, "Nails", NAILS, Finish.NATURAL),
     GLAM("Glam", SKINS, "Nails", NAILS.drop(1), Finish.NATURAL),
+    GHOUL("Ghoul", GHOSTS, "Claws", CLAWS, Finish.NATURAL),
     ANIME("Anime", SKINS, "Sleeve", CLOTHS, Finish.DRAWN),
     CARTOON("Cartoon", GLOVES, "Arm", ARMS, Finish.DRAWN),
     CAT("Cat", FURS, "Stripes", STRIPES, Finish.NATURAL),
@@ -23,6 +24,9 @@ enum class HandStyle(
     SKELETON("Skeleton", BONES, "", emptyList(), Finish.NATURAL);
 
     val file = "hand-${name.lowercase()}"
+
+    /** Whether it has bare skin that folds over the joints. */
+    val hasFolds get() = this == SLIM || this == STRONG || this == GLAM || this == GHOUL
 }
 
 /** How the surface looks. */
@@ -52,6 +56,7 @@ data class HandLook(val style: HandStyle = HandStyle.SLIM, val colour: Int = 1, 
         val (first, second) = when (style) {
             HandStyle.SLIM, HandStyle.STRONG -> (if (extra == 0) nail(main) else pick!!) to main
             HandStyle.GLAM -> pick!! to GOLD
+            HandStyle.GHOUL -> pick!! to IRON
             HandStyle.ANIME -> (if (pick!!.name == "White") NAVY else WHITE) to pick
             HandStyle.CARTOON -> Tint("", mix(main.shaded, 0x101018, 0.55), mix(main.shaded, 0x101018, 0.7)) to pick!!
             HandStyle.CAT -> CLAW to pick!!
@@ -75,6 +80,7 @@ data class HandLook(val style: HandStyle = HandStyle.SLIM, val colour: Int = 1, 
             Finish.NEON -> if (style == HandStyle.ROBOT) style.extras[extra].lit else vivid(main.lit)
             Finish.GALAXY -> 0xB9A4FF
             Finish.GLASS -> mix(main.lit, 0xFFFFFF, 0.5)
+            Finish.NATURAL -> mix(main.shaded, 0x1A0C10, 0.5)
             else -> mix(main.shaded, 0x120A10, 0.68)
         }
         return FloatArray(3) { part(line, it) }
@@ -172,6 +178,15 @@ private val BONES = listOf(
     Tint("Ivory", 0xFFF8E6, 0xA8967C), Tint("Snow", 0xFFFFFF, 0x9AA4BC), Tint("Slime", 0xB4FF8A, 0x3E9A46), Tint("Ghost", 0xA6ECFF, 0x3E82B8), Tint("Candy", 0xFFACD6, 0xC0508E), Tint("Coal", 0x625E6E, 0x211E2A),
 )
 
+private val GHOSTS = listOf(
+    Tint("Pale", 0xECE8EC, 0x746C84), Tint("Ash", 0xD6D6DE, 0x60606F), Tint("Moon", 0xDDE8F7, 0x687A9E), Tint("Peach", 0xFBE3D2, 0xAC7568), Tint("Shadow", 0x77727F, 0x2A2731),
+)
+
+private val CLAWS = listOf(
+    Tint("Black", 0x2C2A34, 0x08070B), Tint("Blood", 0xC01428, 0x4E0410), Tint("Bone", 0xFFFDF4, 0xB4A696), Tint("Violet", 0x7A48D8, 0x2E1468), Tint("Silver", 0xE6EDF6, 0x6E7C94),
+)
+
+private val IRON = Tint("Iron", 0x676B77, 0x15161B)
 private val WHITE = Tint("White", 0xFFFFFF, 0xC0C8DE)
 private val NAVY = Tint("Navy", 0x3E568F, 0x1E2A52)
 private val GOLD = Tint("Gold", 0xFFE08A, 0xA87A20)
