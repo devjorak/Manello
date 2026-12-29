@@ -10,10 +10,11 @@ enum class PianoSound(
     internal val room: Float, internal val seconds: Double, internal val dark: Float,
     /** How strong the high tones are against the recording. */
     internal val treble: Float,
-    /** How much the open strings sing along. */
+    /** How much the open strings sing along. Without any, the recordings sound just as they are. */
     internal val singing: Float,
     internal val gain: Float = 1f,
 ) {
+    NATURAL("Natural", "Clean and clear, just the piano", 0.05f, 1.1, 0.5f, 1.0f, 0f),
     CONCERT("Concert hall", "A Steinway on a big stage", 0.30f, 2.3, 0.45f, 1.0f, 1f),
     WARM("Warm", "Round and singing, for Chopin at night", 0.24f, 1.8, 0.7f, 0.62f, 1.2f, 1.06f),
     BRILLIANT("Brilliant", "Clear and sparkling, for Liszt", 0.22f, 1.9, 0.25f, 1.6f, 1f, 0.95f),

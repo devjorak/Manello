@@ -50,7 +50,7 @@ The button with the brush opens five pages:
 
 - Hands: nine kinds, from slim pianist hands to anime, cartoon, cat, robot, skeleton and ghoul hands, in many colours and with finishes such as glass, neon and galaxy. All of them share one skeleton, so they all play with the same fingers.
 - Notes: six kinds of falling notes, from ornate baroque glass to neon, in seven pairs of colours and with effects such as star dust, sparks and petals.
-- Piano: a recorded Steinway B in five rooms and characters, from a concert hall to soft felt.
+- Piano: the Steinway Model D that MuseScore plays, clean by default, or in five rooms and characters from a concert hall to soft felt.
 - Picture: "Match the piece" shows the composer. Users can also pick their own photo. Picked inside a piece, or with the button on its card in "Your music", a picture is for that piece only, and also its card. Picked on the first screen, it is for all pieces without one of their own.
 - Music: a piece from the app or the user's own song, cut to the part they like. It plays on the first screen and in free play, and in pieces too if they want.
 
@@ -64,7 +64,7 @@ The app writes its name on the picture of a piece and into videos until the user
 
 ## The name
 
-`appName` in `app/build.gradle.kts` is the name of the app everywhere, also in the watermark. The icon is an M.
+`brands` in `app/build.gradle.kts` holds the names of the app. `./gradlew :app:assembleTrial` builds Manello, and `-Pbrand=himanade` builds Himanade, with its own app id, icon (`app/src/himanade/res`) and watermark.
 
 ## How it decides
 
@@ -105,7 +105,7 @@ Play asks for a privacy policy link. [PRIVACY.md](PRIVACY.md) is written for tha
 
 ## Credits
 
-- Piano sound: a Steinway B from the [Versilian Community Sample Library](https://github.com/sgossner/VCSL), CC0. `tools/sounds/pack.py` and `first.py` prepare the recordings
+- Piano sound: the grand piano of the [MuseScore General](https://packages.debian.org/sid/musescore-general-soundfont) sound set, MIT, with public domain recordings. `tools/sounds/pack.py` and `first.py` prepare the recordings
 - Music: typeset by volunteers of the [Mutopia Project](https://www.mutopiaproject.org) and by [Noctave](https://noctavepiano.com), and from the public domain scores of [PDMX](https://zenodo.org/records/15571083), CC0, public domain, CC BY and CC BY-SA. `tools/songs/catalog.tsv` names the typesetter and licence of every piece. The song files marked CC BY-SA stay under that licence.
 - Music symbols: [Bravura](https://github.com/steinbergmedia/bravura) by Steinberg, [SIL Open Font License](app/src/main/assets/fonts/Bravura-OFL.txt)
 - Portraits of composers: paintings, drawings and photographs in the public domain, from Wikimedia Commons. `tools/pictures/portraits.tsv` lists each one with its artist and page.

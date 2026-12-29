@@ -39,7 +39,7 @@ class AudioEngine(private val context: Context) {
     fun silent(): Player? = if (player == null) null else Player(samples, RATE).also { it.sound = sound }
 
     /** Which piano and room to hear. */
-    var sound = PianoSound.CONCERT
+    var sound = PianoSound.NATURAL
         set(value) {
             field = value
             player?.sound = value
@@ -359,6 +359,6 @@ class AudioEngine(private val context: Context) {
         private const val FOLDER = "piano"
 
         /** Changes with the recordings, so that a new piano is unpacked again. */
-        private const val PIANO = "steinway-b-1"
+        private const val PIANO = "steinway-d-1"
     }
 }

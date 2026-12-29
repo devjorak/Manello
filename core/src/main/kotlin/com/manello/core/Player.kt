@@ -276,7 +276,7 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
         if (wanted != voicing) {
             voicing = wanted
             hall = wanted?.let { Hall(sampleRate, it) }
-            strings = wanted?.let { OpenStrings(sampleRate, it.singing) }
+            strings = wanted?.takeIf { it.singing > 0 }?.let { OpenStrings(sampleRate, it.singing) }
         }
         strings?.fit(out.size)
         while (true) (commands.poll() ?: break)()
@@ -408,7 +408,7 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
 
     private fun mix(out: FloatArray, from: Int, count: Int) {
         val depth = if (isPedalled()) 1f else foot
-        val thin = if (voicing == null) 1f else THIN + (1 - THIN) * depth
+        val thin = if (strings == null) 1f else THIN + (1 - THIN) * depth
         val settle = 1 - Math.exp(-count / (sampleRate * 0.9)).toFloat()
         val it = voices.iterator()
         while (it.hasNext()) {

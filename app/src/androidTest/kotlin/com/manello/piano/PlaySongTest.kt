@@ -283,7 +283,7 @@ class PlaySongTest {
     @Test fun aWideVideoWithSheetMusic() = film("Canon in D", "wide", VideoPlan(VideoShape.WIDE, 12.0, 14.0, hasSheet = true, isSmooth = false), HandLook(HandStyle.ANIME, 1))
 
     /** One hand passes over the other here and rises above the keys. */
-    @Test fun aVideoOfCrossedHands() = film("Consolation No. 3", "crossed", VideoPlan(VideoShape.TALL, 174.4, 176.4, isSmooth = false), HandLook())
+    @Test fun aVideoOfCrossedHands() = film("Rhapsody in B minor, Op. 79 No. 1", "crossed", VideoPlan(VideoShape.TALL, 235.6, 237.6, isSmooth = false), HandLook())
 
     @Test fun playingBecomesSheetMusic() {
         compose.mainClock.autoAdvance = false

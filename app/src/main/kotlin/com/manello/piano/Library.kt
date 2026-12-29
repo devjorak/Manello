@@ -89,8 +89,8 @@ class Library(private val context: Context) {
         get() = PianoLink(settings.getBoolean("pianoSounds", true), settings.getBoolean("pianoPlays", false), settings.getBoolean("pedalTurned", false))
         set(value) = settings.edit().putBoolean("pianoSounds", value.isHeard).putBoolean("pianoPlays", value.plays).putBoolean("pedalTurned", value.isPedalTurned).apply()
     var sound: PianoSound
-        get() = PianoSound.entries.firstOrNull { it.name == settings.getString("sound", null) } ?: PianoSound.CONCERT
-        set(value) = settings.edit().putString("sound", value.name).apply()
+        get() = PianoSound.entries.firstOrNull { it.name == settings.getString("piano", null) } ?: PianoSound.NATURAL
+        set(value) = settings.edit().putString("piano", value.name).apply()
 
     var pianoVolume: Float
         get() = settings.getFloat("pianoVolume", 1f)
