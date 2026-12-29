@@ -43,4 +43,17 @@ class LibraryTest {
         assertEquals(emptyList<String>(), library.favourites)
         assertEquals(emptyList<Library.Entry>(), library.entries())
     }
+
+    @Test fun `a picture belongs to one piece only`() {
+        val one = library.add("Waltz", "waltz.mid", setOf(0), byteArrayOf(1)).id
+        val two = library.add("Polka", "polka.mid", setOf(0), byteArrayOf(2)).id
+        library.givePicture(one, "own 1")
+        assertEquals("own 1", Library(context).pictureOf(one))
+        assertNull(library.pictureOf(two))
+        library.givePicture(two, "bach")
+        assertEquals(mapOf(one to "own 1", two to "bach"), library.ownPictures)
+        library.remove(one)
+        assertEquals(mapOf(two to "bach"), library.ownPictures)
+        assertEquals("the picture of all others stays", Pictures.AUTO, library.picture)
+    }
 }

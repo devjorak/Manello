@@ -5,7 +5,9 @@ import android.content.ClipData
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.net.Uri
+import android.os.Build
 import android.os.Bundle
+import android.util.Log
 import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.SystemBarStyle
@@ -41,7 +43,9 @@ import com.manello.piano.ui.LocalStageLook
 import com.manello.piano.ui.ConnectPanel
 import com.manello.piano.ui.LocalPictures
 import com.manello.piano.ui.LocalWatermark
+import com.manello.piano.ui.LocalIcon
 import com.manello.piano.ui.LookPanel
+import com.manello.piano.ui.LookTab
 import com.manello.piano.ui.ManelloTheme
 import com.manello.piano.ui.MessageDialog
 import com.manello.piano.ui.ShopDialog
@@ -58,8 +62,23 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         val dark = SystemBarStyle.dark(android.graphics.Color.TRANSPARENT)
         enableEdgeToEdge(dark, dark)
+        moveSmoothly()
         setContent { ManelloTheme { App(model) } }
         if (savedInstanceState == null) openFrom(intent)
+    }
+
+    /** Asks for as many pictures a second as the screen can show. Many phones hold an app at 60 that doesn't ask. */
+    private fun moveSmoothly() {
+        @Suppress("DEPRECATION") // The replacement needs Android 11.
+        val screen = if (Build.VERSION.SDK_INT >= 30) display else windowManager.defaultDisplay
+        val now = screen?.mode ?: return
+        val best = screen.supportedModes.filter { it.physicalWidth == now.physicalWidth && it.physicalHeight == now.physicalHeight }.maxByOrNull { it.refreshRate } ?: return
+        window.attributes = window.attributes.apply { preferredDisplayModeId = best.modeId }
+        if (Build.VERSION.SDK_INT >= 35) {
+            window.isFrameRatePowerSavingsBalanced = false
+            window.decorView.requestedFrameRate = best.refreshRate
+        }
+        Log.i("Manello", "The screen shows ${best.refreshRate.toInt()} pictures a second")
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -86,7 +105,7 @@ class MainActivity : ComponentActivity() {
 }
 
 @Composable
-private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provides model.pictures, LocalHandLook provides model.look.hands, LocalStageLook provides model.look.stage, LocalWatermark provides !model.shop.isClean) {
+private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provides model.pictures, LocalHandLook provides model.look.hands, LocalStageLook provides model.look.stage, LocalWatermark provides !model.shop.isClean, LocalIcon provides model::iconOf) {
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let(model::open) }
     val picturePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? -> uri?.let(model::ownPicture) }
@@ -135,6 +154,10 @@ private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provid
             onConnect = { isConnecting = true }, piano = model.piano, onShop = shopOffer,
             hero = model.pictures.behind(model.picture, "Manello").takeIf { model.picture != Pictures.AUTO } ?: "candles",
             recent = model.recentRows, favourites = model.favouriteRows,
+            onPicture = {
+                model.pictureFor = it
+                isLooking = true
+            },
             onFind = { name ->
                 val web = Uri.parse("https://www.google.com/search?q=" + Uri.encode("$name piano MIDI file"))
                 try {
@@ -165,15 +188,19 @@ private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provid
                 onLook = { isLooking = true },
                 onConnect = { isConnecting = true },
                 onWide = if (isPhone) ({ isWide = !isWide }) else null,
-                picture = model.pictures.behind(model.picture, screen.song.about + " " + screen.song.title), pictureStrength = model.pictureStrength,
+                picture = model.behind(screen.song), pictureStrength = model.pictureStrength,
                 studio = studio, onShop = if (model.shop.isClean) null else onShop,
             )
         }
     }
 
     if (isLooking) {
-        BackHandler { isLooking = false }
-        LookPanel(model.look, onClose = { isLooking = false })
+        val close = {
+            isLooking = false
+            model.pictureFor = null
+        }
+        BackHandler(onBack = close)
+        LookPanel(model.look, if (model.pictureFor != null) LookTab.PICTURE else LookTab.HANDS, close)
     }
     val activity = LocalActivity.current
     if (isShopping) ShopDialog(model.shop, { activity?.let(model.shop::buy) }) { isShopping = false }

@@ -48,6 +48,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -425,12 +426,15 @@ private fun PlayButton(transport: Transport, size: Dp) = IconButton(transport::t
 @Composable
 private fun SeekBar(song: LoadedSong, transport: Transport, modifier: Modifier) {
     val duration = maxOf(0.1f, song.analysis.song.duration.toFloat())
-    Slider(transport.time.toFloat().coerceIn(0f, duration), { transport.seek(it.toDouble()) }, modifier.describe("Place in the music"), valueRange = 0f..duration, colors = sliderColors())
+    // The knob moves in small steps. To build it anew for every picture would take the time that the notes need.
+    val step = maxOf(0.1f, duration / 500)
+    val at by remember(transport, duration) { derivedStateOf { (Math.round(transport.time / step) * step).coerceIn(0f, duration) } }
+    Slider(at, { transport.seek(it.toDouble()) }, modifier.describe("Place in the music"), valueRange = 0f..duration, colors = sliderColors())
 }
 
 @Composable
 private fun Clock(song: LoadedSong, transport: Transport) = Text(
-    "${clock(transport.time)} / ${clock(song.analysis.song.duration)}", Modifier.padding(horizontal = 8.dp),
+    remember(song, transport) { derivedStateOf { "${clock(transport.time)} / ${clock(song.analysis.song.duration)}" } }.value, Modifier.padding(horizontal = 8.dp),
     style = MaterialTheme.typography.labelMedium.copy(fontFeatureSettings = "tnum"), color = Palette.Muted, maxLines = 1,
 )
 

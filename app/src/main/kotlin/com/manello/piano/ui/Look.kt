@@ -70,6 +70,8 @@ interface LookChoices {
     fun changeSound(value: PianoSound) = Unit
 
     val picture: String
+    /** The piece that the picture is for, or null when it is for all without one of their own. */
+    val pictureOf: String?
     val pictureStrength: Float
     fun choosePicture(id: String)
     fun changePictureStrength(value: Float)
@@ -124,7 +126,7 @@ fun LookPanel(choices: LookChoices, start: LookTab = LookTab.HANDS, onClose: () 
                         items(PianoSound.entries, key = { it.name }) { s -> MusicLine(s.title, s.about, choices.sound == s) { choices.changeSound(s) } }
                     }
                     LookTab.PICTURE -> LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-                        item { Title("Background picture", "Behind the music, on every screen.") }
+                        item { choices.pictureOf.let { Title(if (it == null) "Background picture" else "Picture of this piece", if (it == null) "For free play and for all pieces that have no picture of their own." else "Only for $it. It is behind the music and on its card in your library.") } }
                         item { PictureRow(choices) }
                         item { LabelledSlider("Dim", "Clear", choices.pictureStrength, choices::changePictureStrength, "How clearly the picture shows") }
                     }
@@ -213,7 +215,7 @@ private fun PictureRow(choices: LookChoices) {
     val pictures = LocalPictures.current
     LazyRow(Modifier.testTag("pictures"), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         item { Tile("Match the piece", null, choices.picture == Pictures.AUTO, Icons.Note) { choices.choosePicture(Pictures.AUTO) } }
-        item { Tile("My photo", if (pictures?.hasOwn == true) Pictures.OWN else null, choices.picture == Pictures.OWN, Icons.Photo, choices::pickPicture) }
+        item { Pictures.isOwn(choices.picture).let { Tile("My photo", if (it) choices.picture else null, it, Icons.Photo, choices::pickPicture) } }
         for (e in pictures?.all.orEmpty().sortedBy { it.isComposer }) item(key = e.id) { Tile(e.name, e.id, choices.picture == e.id, null) { choices.choosePicture(e.id) } }
         item { Tile("Night sky", null, choices.picture == Pictures.SKY, Icons.Stars) { choices.choosePicture(Pictures.SKY) } }
     }

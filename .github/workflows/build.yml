@@ -51,7 +51,8 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: 34
+          # Android 11, because the video encoder of the virtual Android 14 can't read what this driver draws.
+          api-level: 30
           arch: x86_64
           target: google_apis
           # The program of the virtual phone breaks down in its usual driver, "swiftshader_indirect", when it has a lot to draw.

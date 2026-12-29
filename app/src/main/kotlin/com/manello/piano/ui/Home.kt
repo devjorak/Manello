@@ -42,6 +42,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -62,6 +63,9 @@ class SongRow(val id: String, val title: String, val subtitle: String, val canDe
 
 /** Some music under one heading. A piece is written for the piano or an orchestra, a song for a voice. */
 data class Shelf(val title: String, val rows: List<SongRow>, val areSongs: Boolean = false)
+
+/** What a piece looks like in the library: the picture the user gave it, or else its own. */
+val LocalIcon = staticCompositionLocalOf<(SongRow) -> String?> { { it.picture } }
 
 @Composable
 fun HomeScreen(
@@ -84,6 +88,8 @@ fun HomeScreen(
     favourites: List<SongRow> = emptyList(),
     /** Looks for a song that is not here on the web. */
     onFind: (String) -> Unit = {},
+    /** Changes the picture of one of the user's own pieces. */
+    onPicture: (SongRow) -> Unit = {},
 ) {
     var deleting by remember { mutableStateOf<SongRow?>(null) }
     var search by rememberSaveable { mutableStateOf("") }
@@ -115,24 +121,24 @@ fun HomeScreen(
                 if (shown != true) item { Composers(sections.flatMap { it.rows }, side) { search = it } }
                 for ((name, songs) in listOf("Continue" to recent, "Favourites" to favourites)) if (shown == null && songs.isNotEmpty()) {
                     item(key = name) { SectionTitle(name, side) }
-                    item(key = "$name songs") { Cards(songs, side, onOpen, null) }
+                    item(key = "$name songs") { Cards(songs, side, onOpen) }
                 }
                 if (shown == null && yours.isNotEmpty()) {
                     item { SectionTitle("Your music", side) }
-                    item { Cards(yours, side, onOpen) { deleting = it } }
+                    item { Cards(yours, side, onOpen, onPicture) { deleting = it } }
                 }
                 for (areSongs in listOf(false, true)) if (shown == null || shown == areSongs) {
                     if (shown == null) item(key = "all $areSongs") { Category(if (areSongs) "Songs" else "Pieces", if (areSongs) "Pop, folk and Christmas" else "Classical music, as the composer wrote it", side) }
                     for ((name, rows) in sections.filter { it.areSongs == areSongs }) {
                         item(key = name) { SectionTitle(name, side) }
-                        item(key = "$name songs") { Cards(rows, side, onOpen, null) }
+                        item(key = "$name songs") { Cards(rows, side, onOpen) }
                     }
                 }
             } else {
                 val mine = yours.found()
                 val found = sections.flatMap { it.rows }.found()
-                items(mine, key = { "yours ${it.id}" }) { SongLine(it, side, onOpen) { deleting = it } }
-                items(found, key = { it.id }) { SongLine(it, side, onOpen, null) }
+                items(mine, key = { "yours ${it.id}" }) { SongLine(it, side, onOpen, { onPicture(it) }) { deleting = it } }
+                items(found, key = { it.id }) { SongLine(it, side, onOpen) }
                 if (mine.isEmpty() && found.isEmpty()) item {
                     Column(Modifier.padding(horizontal = side, vertical = 16.dp)) {
                         Text("Not in the app, but you can play it all the same: find a MIDI or MusicXML file of it, then open it here.", color = Palette.Muted)
@@ -253,15 +259,18 @@ private fun SectionTitle(text: String, side: Dp) = Text(
 )
 
 @Composable
-private fun Cards(songs: List<SongRow>, side: Dp, onOpen: (String) -> Unit, onDelete: ((SongRow) -> Unit)?) {
+private fun Cards(songs: List<SongRow>, side: Dp, onOpen: (String) -> Unit, onPicture: (SongRow) -> Unit = {}, onDelete: ((SongRow) -> Unit)? = null) {
     LazyRow(contentPadding = PaddingValues(horizontal = side), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
         items(songs, key = { it.id }) { song ->
             Box(Modifier.width(148.dp).height(190.dp).clip(RoundedCornerShape(18.dp)).clickable(role = Role.Button) { onOpen(song.id) }) {
-                Portrait(song.picture, song.title, Modifier.fillMaxSize())
+                Portrait(LocalIcon.current(song), song.title, Modifier.fillMaxSize())
                 Box(Modifier.fillMaxSize().background(Brush.verticalGradient(0.25f to Color.Transparent, 0.62f to Palette.Night.copy(alpha = 0.78f), 1f to Palette.Night.copy(alpha = 0.95f))))
                 Column(Modifier.align(Alignment.BottomStart).padding(12.dp)) {
                     Text(song.title, style = MaterialTheme.typography.titleSmall, color = Palette.Ivory, maxLines = 3, overflow = TextOverflow.Ellipsis)
                     Text(song.subtitle, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodySmall, color = Palette.Ivory.copy(alpha = 0.7f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                }
+                if (onDelete != null && song.canDelete) IconButton({ onPicture(song) }, Modifier.align(Alignment.TopStart)) {
+                    Icon(Icons.Photo, "Change the picture of ${song.title}", Modifier.background(Palette.Night.copy(alpha = 0.55f), CircleShape).padding(6.dp).size(18.dp), tint = Palette.Ivory)
                 }
                 if (onDelete != null && song.canDelete) IconButton({ onDelete(song) }, Modifier.align(Alignment.TopEnd)) {
                     Icon(Icons.Delete, "Remove ${song.title}", Modifier.background(Palette.Night.copy(alpha = 0.55f), CircleShape).padding(6.dp).size(18.dp), tint = Palette.Ivory)
@@ -272,16 +281,17 @@ private fun Cards(songs: List<SongRow>, side: Dp, onOpen: (String) -> Unit, onDe
 }
 
 @Composable
-private fun SongLine(song: SongRow, side: Dp, onOpen: (String) -> Unit, onDelete: (() -> Unit)?) {
+private fun SongLine(song: SongRow, side: Dp, onOpen: (String) -> Unit, onPicture: (() -> Unit)? = null, onDelete: (() -> Unit)? = null) {
     Row(
         Modifier.fillMaxWidth().clickable(role = Role.Button) { onOpen(song.id) }.heightIn(min = 68.dp).padding(start = side, end = side - 8.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Portrait(song.picture, song.title, Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)))
+        Portrait(LocalIcon.current(song), song.title, Modifier.size(48.dp).clip(RoundedCornerShape(12.dp)))
         Column(Modifier.weight(1f).padding(horizontal = 14.dp, vertical = 10.dp)) {
             Text(song.title, style = MaterialTheme.typography.bodyLarge, color = Palette.Ivory, maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(song.subtitle, style = MaterialTheme.typography.bodyMedium, color = Palette.Muted, maxLines = 1, overflow = TextOverflow.Ellipsis)
         }
+        if (onPicture != null) IconButton(onPicture) { Icon(Icons.Photo, "Change the picture of ${song.title}", tint = Palette.Muted) }
         if (onDelete != null) IconButton(onDelete) { Icon(Icons.Delete, "Remove ${song.title}", tint = Palette.Muted) }
         else Icon(Icons.Next, null, Modifier.padding(end = 12.dp), tint = Palette.Muted)
     }

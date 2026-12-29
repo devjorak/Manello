@@ -91,8 +91,8 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     private var isTrimming = false
     val music = BackgroundMusic(app, songs, library, audio, viewModelScope) { isVisible && (screen !is Screen.Playing || library.musicInPieces || isTrimming) }
 
-    /** The picture behind the music, and how clearly it shows. */
-    var picture by mutableStateOf(library.picture)
+    /** What is behind the music where a piece has no picture of its own, and how clearly it shows. */
+    var picture by mutableStateOf(library.picture.takeIf { it != Pictures.OWN } ?: Pictures.AUTO) // Up to version 1.4, one photo was behind everything.
         private set
     var pictureStrength by mutableStateOf(library.pictureStrength)
         private set
@@ -293,7 +293,10 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     }
 
     fun remove(id: String) {
+        val photo = ownPictures[id]
         library.remove(id)
+        ownPictures = library.ownPictures
+        if (photo != null && photo != picture && photo !in ownPictures.values) pictures.forget(photo)
         yours = rows()
         favourites = library.favourites
         recent = library.recent
@@ -569,7 +572,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         val plan = wished.copy(hasName = wished.hasName || !shop.isClean)
         val song = (screen as? Screen.Playing)?.song ?: return
         stopPlaying()
-        val behind = pictures.behind(picture, song.about + " " + song.title)
+        val behind = behind(song)
         val look = look.hands
         val labels = labels
         val stage = this.look.stage
@@ -623,7 +626,8 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
             }
         }
 
-        override val picture get() = this@AppModel.picture
+        override val picture get() = chosenFor(subject?.first)
+        override val pictureOf get() = subject?.second
         override val pictureStrength get() = this@AppModel.pictureStrength
         override fun choosePicture(id: String) = this@AppModel.choosePicture(id)
         override fun changePictureStrength(value: Float) = this@AppModel.changePictureStrength(value)
@@ -668,11 +672,39 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     /** A file the user is about to pick. */
     enum class Picking { PICTURE, MUSIC }
 
+    /** The pictures of single pieces. Such a picture is also what the piece looks like in the library. */
+    private var ownPictures by mutableStateOf(library.ownPictures)
+
+    /** The piece in the library whose picture is being changed. */
+    var pictureFor by mutableStateOf<SongRow?>(null)
+
+    /** The piece that a new picture is for, by id and title. Null outside of pieces. */
+    private val subject: Pair<String, String>?
+        get() = pictureFor?.let { it.id to it.title } ?: (screen as? Screen.Playing)?.let { s -> current?.id?.let { it to s.song.title } }
+
+    private fun chosenFor(id: String?) = ownPictures[id] ?: picture
+
+    /** The picture behind a piece that is open. */
+    fun behind(song: LoadedSong) = pictures.behind(chosenFor(current?.id), song.about + " " + song.title)
+
+    /** What a piece looks like in the library. */
+    fun iconOf(row: SongRow) = ownPictures[row.id]?.let { pictures.behind(it, row.subtitle + " " + row.title) } ?: row.picture
+
     var picking by mutableStateOf<Picking?>(null)
 
-    fun choosePicture(id: String) {
-        picture = id
-        library.picture = id
+    /** For the piece that is open or picked, and for no other. Outside of pieces, for all that have none of their own. */
+    fun choosePicture(id: String) = choosePicture(id, subject?.first)
+
+    private fun choosePicture(id: String, piece: String?) {
+        val old = if (piece == null) picture else ownPictures[piece]
+        if (piece == null) {
+            picture = id
+            library.picture = id
+        } else {
+            library.givePicture(piece, id)
+            ownPictures = library.ownPictures
+        }
+        if (old != null && old != picture && old !in ownPictures.values) pictures.forget(old)
     }
 
     fun changePictureStrength(value: Float) {
@@ -681,13 +713,10 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     }
 
     fun ownPicture(uri: Uri) {
+        val piece = subject?.first
         viewModelScope.launch {
             try {
-                withContext(Dispatchers.IO) { pictures.keepOwn(uri) }
-                // The choice may already be "own". Going away and back shows the new one.
-                picture = Pictures.SKY
-                kotlinx.coroutines.yield()
-                choosePicture(Pictures.OWN)
+                choosePicture(withContext(Dispatchers.IO) { pictures.keepOwn(uri) }, piece)
             } catch (e: Exception) {
                 Log.w("Manello", "Can't use this picture", e)
                 message = "Can't use this picture" to "Pick a photo or another picture file."
