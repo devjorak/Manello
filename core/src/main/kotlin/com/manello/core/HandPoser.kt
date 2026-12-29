@@ -85,20 +85,21 @@ class HandPoser(size: HandSize) {
         val root = place(hand, model.heads[1 + f * 3], wrist)
         val dx = key.x - root[0]
         val dz = root[2] - key.height
-        val longest = reach[f] * 0.97
-        val shortest = reach[f] * if (f == 0) 0.72 else 0.4
+        val longest = reach[f] * EASILY[f]
+        val shortest = reach[f] * if (f == 0) 0.79 else 0.48
         val natural = (palm.y + restY(f, palm)).coerceIn(key.near, key.far)
         var best = natural
         var least = Double.MAX_VALUE
         for (step in 0..6) {
             val y = if (step == 6) natural else key.near + (key.far - key.near) * step / 5
             val dy = y - root[1]
-            val flat = sqrt(dx * dx + dy * dy)
-            val short = maxOf(0.0, sqrt(dx * dx + dy * dy + dz * dz) - longest)
-            val cramped = maxOf(0.0, shortest - flat)
+            val length = sqrt(dx * dx + dy * dy + dz * dz)
+            val short = maxOf(0.0, length - longest)
+            val missing = maxOf(0.0, length - reach[f] * 0.97)
+            val cramped = maxOf(0.0, shortest - length)
             val angle = (atan2(dx, dy) - palm.yaw) * 180 / PI
             val spread = maxOf(0.0, angle - SPREAD_OUT[f], SPREAD_IN[f] - angle)
-            val cost = short * short * 4 + cramped * cramped * 0.3 + spread * spread * 0.9 + (y - natural) * (y - natural) * 0.02 + angle * angle * 0.004
+            val cost = short * short * 1.5 + missing * missing * 12 + cramped * cramped * 2 + spread * spread * 0.9 + (y - natural) * (y - natural) * 0.02 + angle * angle * 0.004
             if (cost < least) {
                 least = cost
                 best = y
@@ -165,6 +166,24 @@ class HandPoser(size: HandSize) {
         return best to least
     }
 
+    /** The shortest a finger gets when it bends as far as it can. */
+    private val shortest = DoubleArray(5) {
+        val c = curl(lengths[it], if (it == 0) THUMB_FOLLOWS else FINGERS_FOLLOW, if (it == 0) THUMB_BENDS else FINGERS_BEND)
+        sqrt(c[0] * c[0] + c[1] * c[1]) * 1.01
+    }
+
+    /**
+     * How far in finger [f] holds a key that it pressed at [x], [y]. When the arm falls into the keys, a finger that is
+     * already bent slides along its key a little instead of folding up.
+     */
+    fun slide(f: Int, palm: Palm, x: Double, y: Double, z: Double): Double {
+        val root = place(turned(palm), model.heads[1 + f * 3], wrist(palm))
+        val dx = x - root[0]
+        val dz = z - root[2]
+        val room = shortest[f] * shortest[f] - dx * dx - dz * dz
+        return if (room <= 0) y else (root[1] + sqrt(room)).coerceIn(y, y + SLIDE)
+    }
+
     /**
      * Keeps fingertip [f] of [tips] where a finger of this hand can really be, neither longer than
      * it is nor bent sideways too far. Returns by how many millimetres the tip had to come back.
@@ -190,6 +209,12 @@ class HandPoser(size: HandSize) {
         return back
     }
 
+    /** Where the tip of a finger is, seen along its first part, when its middle joint bends by [a]. */
+    private fun curl(length: DoubleArray, follow: Double, a: Double): DoubleArray {
+        val b = a * (1 + follow)
+        return doubleArrayOf(length[0] + length[1] * cos(a) + length[2] * cos(b), -length[1] * sin(a) - length[2] * sin(b))
+    }
+
     private fun bend(f: Int, first: Int, hand: DoubleArray, root: DoubleArray, target: DoubleArray, out: FloatArray): Double {
         val to = DoubleArray(3) { target[it] - root[it] }
         val wanted = norm(to)
@@ -207,14 +232,9 @@ class HandPoser(size: HandSize) {
         for (i in 0..2) bulge[i] /= n
 
         // The last joint follows the middle one, as tendons make it do.
-        val follow = if (thumb) 0.8 else 0.3
-        val most = if (thumb) 0.95 else 1.9
-        fun shape(a: Double): DoubleArray {
-            val b = a * (1 + follow)
-            val x = length[0] + length[1] * cos(a) + length[2] * cos(b)
-            val y = -length[1] * sin(a) - length[2] * sin(b)
-            return doubleArrayOf(x, y)
-        }
+        val follow = if (thumb) THUMB_FOLLOWS else FINGERS_FOLLOW
+        val most = if (thumb) THUMB_BENDS else FINGERS_BEND
+        fun shape(a: Double) = curl(length, follow, a)
         var lo = 0.03
         var hi = most
         val want = wanted.coerceAtMost(full * 0.9995)
@@ -322,6 +342,18 @@ class HandPoser(size: HandSize) {
         private const val HIGHEST = 50.0
         private const val MOST_TURN = 0.4
         private const val MOST_LEAN = 0.2
+
+        // How far the middle joints bend, and how much further the last ones go along.
+        private const val THUMB_BENDS = 0.95
+        private const val THUMB_FOLLOWS = 0.8
+        private const val FINGERS_BEND = 1.9
+        private const val FINGERS_FOLLOW = 0.3
+
+        /** Millimetres a finger may slide in along its key. */
+        private const val SLIDE = 14.0
+
+        /** How much of its length a finger uses before the hand rather comes closer. A straight finger looks and feels stretched. */
+        private val EASILY = doubleArrayOf(0.91, 0.94, 0.94, 0.94, 0.92)
 
         /** Furthest in that the middle finger of a hand rests at ease. Beyond it the long fingers would touch the wood. */
         const val DEEPEST = 102.0

@@ -404,8 +404,9 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
         val tips = DoubleArray(15)
         var t = p.from + 0.04
         while (t < p.limit) {
-            set(tips, p.finger, p.x, p.y, Landing.down(p.black))
-            if (poser.restrain(p.finger, palmAt(t), tips, true) > 1.5) return t
+            val palm = palmAt(t)
+            hold(p, palm, tips)
+            if (poser.restrain(p.finger, palm, tips, true) > 1.5) return t
             t += 0.02
         }
         return p.limit
@@ -423,7 +424,7 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
             val found = list.binarySearchBy(time) { it.from }
             val p = list.getOrNull(if (found >= 0) found else -found - 2) ?: continue
             if (time >= p.to) continue
-            set(tips, f, p.x, p.y, Landing.down(p.black))
+            hold(p, palm, tips)
             if (poser.restrain(f, palm, tips, true) > 0.3) return false
         }
         return true
@@ -448,7 +449,7 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
         val i = if (found >= 0) found else -found - 2
         val last = list.getOrNull(i)
         if (last != null && time < last.to) {
-            set(tips, f, last.x, last.y, Landing.down(last.black))
+            hold(last, palm, tips)
             busy[f] = 1.0
             return true
         }
@@ -464,7 +465,7 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
             val away = 1 - ease(since / 0.16)
             busy[f] = away
             dx = (last.x - hangX).coerceIn(-trail, trail) * away
-            dy = (last.y - hangY).coerceIn(-trail, trail) * away
+            dy = (poser.slide(f, palm, last.x, last.y, Landing.down(last.black)) - hangY).coerceIn(-trail, trail) * away
             z = Landing.down(last.black) + (maxOf(z, Landing.hover(hangY + dy)) - Landing.down(last.black)) * ease(since / 0.075)
         }
         val next = list.getOrNull(i + 1)
@@ -491,6 +492,11 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
         val y = hangY + dy
         set(tips, f, x, y, z)
         return false
+    }
+
+    private fun hold(p: Press, palm: HandPoser.Palm, tips: DoubleArray) {
+        val z = Landing.down(p.black)
+        set(tips, p.finger, p.x, poser.slide(p.finger, palm, p.x, p.y, z), z)
     }
 
     private fun set(tips: DoubleArray, f: Int, x: Double, y: Double, z: Double) {
