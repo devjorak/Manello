@@ -352,7 +352,7 @@ fun SongScreen(
                                     editing = it
                                 },
                                 picture = picture, pictureStrength = pictureStrength,
-                                peek = if (view == View.BOTH && stage.sheet == SheetStyle.LIGHT) sheetHeight * PEEK else 0.dp,
+                                above = if (view == View.BOTH && stage.sheet == SheetStyle.LIGHT) sheetHeight else 0.dp,
                             )
                         }
                     }
