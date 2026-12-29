@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -59,10 +60,13 @@ import com.manello.piano.plain
 /** A song to pick. [picture] is what it looks like. */
 class SongRow(val id: String, val title: String, val subtitle: String, val canDelete: Boolean, val picture: String? = null)
 
+/** Some music under one heading. A piece is written for the piano or an orchestra, a song for a voice. */
+data class Shelf(val title: String, val rows: List<SongRow>, val areSongs: Boolean = false)
+
 @Composable
 fun HomeScreen(
     yours: List<SongRow>,
-    sections: List<Pair<String, List<SongRow>>>,
+    sections: List<Shelf>,
     onOpenFile: () -> Unit,
     onFreePlay: () -> Unit,
     onOpen: (String) -> Unit,
@@ -83,6 +87,8 @@ fun HomeScreen(
 ) {
     var deleting by remember { mutableStateOf<SongRow?>(null) }
     var search by rememberSaveable { mutableStateOf("") }
+    /** Null for everything, or whether to show songs or pieces only. */
+    var shown by rememberSaveable { mutableStateOf<Boolean?>(null) }
     fun List<SongRow>.found() = filter { s -> plain(search).split(' ').all { it in plain("${s.title} ${s.subtitle}") } }
     BoxWithConstraints(Modifier.fillMaxSize().background(Palette.Night)) {
         val insets = WindowInsets.safeDrawing.asPaddingValues()
@@ -93,7 +99,7 @@ fun HomeScreen(
             item {
                 OutlinedTextField(
                     search, { search = it }, Modifier.fillMaxWidth().padding(horizontal = side, vertical = 12.dp),
-                    placeholder = { Text("Search songs or composers") }, singleLine = true, shape = CircleShape,
+                    placeholder = { Text("Search pieces, songs or composers") }, singleLine = true, shape = CircleShape,
                     leadingIcon = { Icon(Icons.Search, null, tint = Palette.Muted) },
                     trailingIcon = if (search.isEmpty()) null else {
                         { IconButton({ search = "" }) { Icon(Icons.Close, "Clear search", tint = Palette.Muted) } }
@@ -101,25 +107,33 @@ fun HomeScreen(
                 )
             }
             if (search.isBlank()) {
-                item { Composers(sections.flatMap { it.second }, side) { search = it } }
-                for ((name, songs) in listOf("Continue" to recent, "Favourites" to favourites)) if (songs.isNotEmpty()) {
+                item {
+                    Row(Modifier.padding(horizontal = side), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        for ((label, value) in listOf("Everything" to null, "Pieces" to false, "Songs" to true)) FilterChip(shown == value, { shown = value }, { Text(label) })
+                    }
+                }
+                if (shown != true) item { Composers(sections.flatMap { it.rows }, side) { search = it } }
+                for ((name, songs) in listOf("Continue" to recent, "Favourites" to favourites)) if (shown == null && songs.isNotEmpty()) {
                     item(key = name) { SectionTitle(name, side) }
                     item(key = "$name songs") { Cards(songs, side, onOpen, null) }
                 }
-                if (yours.isNotEmpty()) {
+                if (shown == null && yours.isNotEmpty()) {
                     item { SectionTitle("Your music", side) }
                     item { Cards(yours, side, onOpen) { deleting = it } }
                 }
-                for ((name, songs) in sections) {
-                    item(key = name) { SectionTitle(name, side) }
-                    item(key = "$name songs") { Cards(songs, side, onOpen, null) }
+                for (areSongs in listOf(false, true)) if (shown == null || shown == areSongs) {
+                    if (shown == null) item(key = "all $areSongs") { Category(if (areSongs) "Songs" else "Pieces", if (areSongs) "Pop, folk and Christmas" else "Classical music, as the composer wrote it", side) }
+                    for ((name, rows) in sections.filter { it.areSongs == areSongs }) {
+                        item(key = name) { SectionTitle(name, side) }
+                        item(key = "$name songs") { Cards(rows, side, onOpen, null) }
+                    }
                 }
             } else {
                 val mine = yours.found()
-                val shown = sections.flatMap { it.second }.found()
+                val found = sections.flatMap { it.rows }.found()
                 items(mine, key = { "yours ${it.id}" }) { SongLine(it, side, onOpen) { deleting = it } }
-                items(shown, key = { it.id }) { SongLine(it, side, onOpen, null) }
-                if (mine.isEmpty() && shown.isEmpty()) item {
+                items(found, key = { it.id }) { SongLine(it, side, onOpen, null) }
+                if (mine.isEmpty() && found.isEmpty()) item {
                     Column(Modifier.padding(horizontal = side, vertical = 16.dp)) {
                         Text("Not in the app, but you can play it all the same: find a MIDI or MusicXML file of it, then open it here.", color = Palette.Muted)
                         Button({ onFind(search.trim()) }, Modifier.padding(top = 12.dp)) { Text("Find a MIDI file on the web", maxLines = 1) }
@@ -224,6 +238,12 @@ fun Portrait(id: String?, name: String, modifier: Modifier) {
         if (image != null) Image(image, null, Modifier.fillMaxSize(), alignment = Alignment.TopCenter, contentScale = ContentScale.Crop)
         else Text(name.take(1), style = MaterialTheme.typography.headlineMedium, color = Palette.Muted)
     }
+}
+
+@Composable
+private fun Category(title: String, about: String, side: Dp) = Column(Modifier.padding(start = side, end = side, top = 30.dp)) {
+    Text(title, style = MaterialTheme.typography.headlineLarge, color = Palette.Gold)
+    Text(about, style = MaterialTheme.typography.bodyMedium, color = Palette.Muted)
 }
 
 @Composable

@@ -73,6 +73,11 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
     private var instrument: ((pitch: Int, velocity: Int) -> Unit)? = null
     private val sent = HashMap<Int, Int>()
 
+    /** The pedal of that piano: how to move it, which stretch of the song it is down for, and from when. */
+    private var otherFoot: ((isDown: Boolean) -> Unit)? = null
+    private var footIn = -1
+    private var footFrom = Double.NaN
+
     @Volatile var position = 0.0
         private set
 
@@ -111,13 +116,16 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
      * are for counting along, with true on the first of every bar.
      */
     fun load(notes: List<PlayedNote>, pedals: List<ClosedFloatingPointRange<Double>> = emptyList(), beats: List<Pair<Double, Boolean>> = emptyList()) = commands.add {
-        val events = notes.flatMapIndexed { i, n -> listOf(Event(n.note.soundStart, i, true), Event(ringsUntil(n.note.soundEnd, pedals), i, false)) }
-            .sortedWith(compareBy({ it.time }, { it.on }))
-        loaded = Loaded(notes, events, notes.maxOfOrNull { it.note.soundEnd } ?: 0.0, beats, pedals)
+        loaded = Loaded(notes, events(notes, pedals), notes.maxOfOrNull { it.note.soundEnd } ?: 0.0, beats, pedals)
         isPlaying = false
         silence()
         jump(0.0)
     }
+
+    /** A piano that plays by itself has a pedal of its own, so its keys come up when the fingers do. */
+    private fun events(notes: List<PlayedNote>, pedals: List<ClosedFloatingPointRange<Double>>) =
+        notes.flatMapIndexed { i, n -> listOf(Event(n.note.soundStart, i, true), Event(if (instrument == null) ringsUntil(n.note.soundEnd, pedals) else n.note.soundEnd, i, false)) }
+            .sortedWith(compareBy({ it.time }, { it.on }))
 
     fun play() = commands.add {
         if (position >= loaded.duration) jump(0.0)
@@ -149,10 +157,16 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
         for (v in voices) if (v.key == TOUCH - pitch) v.isUp = true
     }
 
-    /** From now on [other] gets the notes of the song instead of the samples, so that a connected piano plays them itself. Velocity 0 lets go. */
-    fun playOn(other: ((pitch: Int, velocity: Int) -> Unit)?) = commands.add {
+    /**
+     * From now on [other] gets the notes of the song instead of the samples, so that a connected piano plays them itself,
+     * as loud and as short as the hands do. Velocity 0 lets go. [foot] moves its right pedal.
+     */
+    fun playOn(other: ((pitch: Int, velocity: Int) -> Unit)?, foot: ((isDown: Boolean) -> Unit)? = null) = commands.add {
         silence()
         instrument = other
+        otherFoot = foot
+        loaded = loaded.run { Loaded(notes, events(notes, pedals), duration, beats, pedals) }
+        jump(position)
     }
 
     /** A pedal of a connected piano moved. [depth] goes from 0 to 1. It changes touched keys, not the song. */
@@ -192,6 +206,28 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
         for (v in voices) v.releasing = true
         for (pitch in sent.values) instrument?.invoke(pitch, 0)
         sent.clear()
+        liftFoot()
+    }
+
+    private fun liftFoot() {
+        if (footIn >= 0 && footFrom.isNaN()) otherFoot?.invoke(false)
+        footIn = -1
+        footFrom = Double.NaN
+    }
+
+    /** Moves the pedal of the other piano. Between two harmonies it comes up for a moment, or they would blur. */
+    private fun tread() {
+        val move = otherFoot ?: return
+        val i = pedalAt(position)
+        if (i != footIn) {
+            if (footIn >= 0 && footFrom.isNaN()) move(false)
+            footFrom = if (footIn >= 0 && i >= 0) position + CHANGE * speed else position
+            footIn = i
+        }
+        if (i >= 0 && !footFrom.isNaN() && position >= footFrom) {
+            move(true)
+            footFrom = Double.NaN
+        }
     }
 
     private fun start(pitch: Int, velocity: Int, key: Int, isSoft: Boolean = false) {
@@ -242,6 +278,7 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
             var chunk = frames - done
             if (isPlaying) {
                 fireDueEvents()
+                tread()
                 val perFrame = speed / sampleRate
                 val end = loop?.endInclusive?.coerceAtMost(loaded.duration) ?: loaded.duration
                 if (position >= end) {
@@ -253,6 +290,7 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
                     }
                     isPlaying = false
                     position = loaded.duration
+                    liftFoot()
                     continue
                 }
                 val target = minOf(end, loaded.events.getOrNull(next)?.time ?: end)
@@ -352,12 +390,13 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
         }
     }
 
-    /** Whether the song has its pedal down now. */
-    private fun isPedalled(): Boolean {
-        if (!isPlaying) return false
-        val i = loaded.pedals.binarySearchBy(position) { it.start }.let { if (it >= 0) it else -it - 2 }
-        return position <= (loaded.pedals.getOrNull(i) ?: return false).endInclusive
+    /** Which pedal of the song is down at [second], or -1. */
+    private fun pedalAt(second: Double): Int {
+        val i = loaded.pedals.binarySearchBy(second) { it.start }.let { if (it >= 0) it else -it - 2 }
+        return if (second <= (loaded.pedals.getOrNull(i) ?: return -1).endInclusive) i else -1
     }
+
+    private fun isPedalled() = isPlaying && instrument == null && pedalAt(position) >= 0
 
     private fun mix(out: FloatArray, from: Int, count: Int) {
         val depth = if (isPedalled()) 1f else foot
@@ -434,6 +473,9 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
         /** The same with several strings, a room and a leveller around it. */
         const val VOICED = 0.95f / 32768f
         const val LOUD = 0.5f
+
+        /** Seconds the foot is up when it changes the pedal. */
+        const val CHANGE = 0.06
 
         /** How much of a long tone is left when no other string sings along. */
         const val THIN = 0.55f

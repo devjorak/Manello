@@ -125,7 +125,7 @@ fun FreePlayScreen(
             val sheetHeight = if (short) (maxHeight * 0.28f).coerceIn(84.dp, 116.dp) else 190.dp
             Column(Modifier.fillMaxSize()) {
                 Row(Modifier.fillMaxWidth().height(if (short) 48.dp else 60.dp), verticalAlignment = Alignment.CenterVertically) {
-                    IconButton(leave) { Icon(Icons.Back, "Back to songs", tint = Palette.Ivory) }
+                    IconButton(leave) { Icon(Icons.Back, "Back to the library", tint = Palette.Ivory) }
                     if (short && writing.isOn) {
                         // Every line above the keys takes room from the hands.
                         WritingControls(writing, Modifier.weight(1f), { finishing = true }) { if (piano == null) keyButtons() }

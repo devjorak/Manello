@@ -34,6 +34,7 @@ import androidx.compose.ui.text.TextMeasurer
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.drawText
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.rememberTextMeasurer
 import androidx.compose.ui.unit.dp
@@ -222,6 +223,10 @@ fun SheetPage(
 
 private val SPACE = 6.dp
 
+private val BOLD = TextStyle(fontWeight = FontWeight.Bold)
+private val TEMPO = TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold)
+private val MANNER = TextStyle(fontFamily = FontFamily.Serif, fontStyle = FontStyle.Italic, fontWeight = FontWeight.Medium)
+
 private class SheetBrush(private val text: TextMeasurer, private val font: FontFamily, private val colours: NoteColours) {
     var frame = Frame.of(emptyList())
     private val upper get() = frame.upper
@@ -241,8 +246,8 @@ private class SheetBrush(private val text: TextMeasurer, private val font: FontF
         drawText(laid, topLeft = Offset(if (isCentred) x - laid.size.width / 2f else x, y - laid.firstBaseline))
     }
 
-    private fun DrawScope.words(value: String, center: Offset, size: Float, color: Color) {
-        val laid = text.measure(value, TextStyle(fontSize = size.toSp(), fontWeight = FontWeight.Bold, color = color), softWrap = false)
+    private fun DrawScope.words(value: String, center: Offset, size: Float, color: Color, look: TextStyle = BOLD) {
+        val laid = text.measure(value, look.copy(fontSize = size.toSp(), color = color), softWrap = false)
         drawText(laid, topLeft = Offset(center.x - laid.size.width / 2f, center.y - laid.size.height / 2f))
     }
 
@@ -378,7 +383,8 @@ private class SheetBrush(private val text: TextMeasurer, private val font: FontF
                     Ink.SMALL_MUSIC -> glyph(sign.text, at.x, at.y, Palette.Ink, 0.7f, isCentred = true)
                     Ink.NUMBER -> glyph(sign.text.map { '\uE880' + (it - '0') }.joinToString(""), at.x, at.y + space * 0.72f, Palette.Ink, isCentred = true)
                     Ink.FINGER, Ink.SMALL_FINGER -> words(sign.text, at, space * if (sign.ink == Ink.FINGER) 1.5f else 1.1f, colours.ink(sign.hand))
-                    Ink.WORDS -> words(sign.text, at, space * 1.6f, Palette.Ink)
+                    // As in print: a new tempo stands upright and bold, and how to play is in italics.
+                    Ink.WORDS -> if (sign.text[0].isUpperCase()) words(sign.text, at, space * 1.85f, Palette.Ink, TEMPO) else words(sign.text, at, space * 1.8f, Palette.Ink, MANNER)
                 }
             }
         }

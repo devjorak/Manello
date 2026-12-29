@@ -97,8 +97,12 @@ class MidiPianos(context: Context, private val listener: Listener) {
     val canPlay get() = inputs.isNotEmpty()
 
     /** Presses a key of every connected piano, or lets go of it with velocity 0. */
-    fun send(pitch: Int, velocity: Int) {
-        val message = byteArrayOf((if (velocity > 0) 0x90 else 0x80).toByte(), pitch.toByte(), velocity.coerceIn(0, 127).toByte())
+    fun send(pitch: Int, velocity: Int) = send(byteArrayOf((if (velocity > 0) 0x90 else 0x80).toByte(), pitch.toByte(), velocity.coerceIn(0, 127).toByte()))
+
+    /** Presses or lifts the right pedal of every connected piano. */
+    fun tread(isDown: Boolean) = send(byteArrayOf(0xB0.toByte(), Pedal.SUSTAIN.controller.toByte(), if (isDown) 127 else 0))
+
+    private fun send(message: ByteArray) {
         for (input in inputs) try {
             input.send(message, 0, message.size)
         } catch (e: IOException) {

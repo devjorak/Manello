@@ -147,7 +147,7 @@ class HandTest {
     }
 
     @Test fun `the well-known tunes fit their bars and can be played`() {
-        assertEquals(Tunes.all.map { it.id }.toSet(), Tunes.sections.flatMap { it.second }.toSet())
+        assertEquals(Tunes.all.map { it.id }.toSet(), (Tunes.classics + Tunes.sections.flatMap { it.second }).toSet())
         for (t in Tunes.all) {
             val song = t.song()
             // A tune with a wrong note length would drift away from its own left hand.

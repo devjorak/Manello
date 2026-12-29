@@ -112,6 +112,8 @@ class ScreensTest {
         override fun seek(second: Double) { time = second }
         override fun changeSpeed(value: Double) { speed = value }
         override fun changeLoop(range: ClosedFloatingPointRange<Double>?) { loop = range }
+        override var isBuildingUp by mutableStateOf(false)
+        override fun buildUp(on: Boolean) { isBuildingUp = on }
         override fun mute(hands: Set<Hand>) { muted = hands }
         override fun press(pitch: Int) = Unit
         override fun lift(pitch: Int) = Unit
@@ -188,10 +190,37 @@ class ScreensTest {
             }
         }
         save("home")
-        compose.onNodeWithText("Search songs or composers").performTextInput("fur eli")
+        compose.onNodeWithText("Search pieces, songs or composers").performTextInput("fur eli")
         compose.onNodeWithText("Für Elise").performScrollTo().assertExists()
         compose.onNodeWithText("Clair de lune").assertDoesNotExist()
         save("home-search")
+        compose.onNodeWithContentDescription("Clear search").performClick()
+        // Pieces and songs each have a place of their own.
+        compose.onNodeWithText("Songs").performScrollTo().performClick()
+        compose.onNodeWithText("Original pop songs").performScrollTo().assertExists()
+        compose.onNodeWithText("Most loved").assertDoesNotExist()
+        save("home-songs")
+        compose.onNodeWithText("Pieces").performScrollTo().performClick()
+        compose.onNodeWithText("Start here").performScrollTo().assertExists()
+        compose.onNodeWithText("Original pop songs").assertDoesNotExist()
+        save("home-pieces")
+    }
+
+    @Test fun `the speed builds up, and one touch brings the original tempo back`() {
+        val t = show("speed", "elise", 3.0)
+        compose.onNodeWithContentDescription("Slower").performClick()
+        compose.onNodeWithText("90%").performClick()
+        assertEquals(1.0, t.speed, 0.0)
+        compose.onNodeWithText("Options").performClick()
+        compose.onNodeWithTag("options").performScrollToNode(hasText("Build up the speed"))
+        compose.onNodeWithText("Build up the speed").performClick()
+        assertTrue(t.isBuildingUp)
+        save("options-speed")
+    }
+
+    @Test fun `every word of the score is printed`() {
+        compose.setContent { Song(open("nocturne-9-1"), FakeTransport(62.0)) }
+        save("nocturne")
     }
 
     @Test fun `song in portrait`() {
@@ -315,7 +344,7 @@ class ScreensTest {
     @Test @Config(qualifiers = LANDSCAPE) fun `leaving with unsaved notes asks first`() {
         var left = false
         compose.setContent { App { FreePlayScreen(FakePlay(null), FakeWriting(true), musicFont, { left = true }) } }
-        compose.onNodeWithContentDescription("Back to songs").performClick()
+        compose.onNodeWithContentDescription("Back to the library").performClick()
         compose.onNodeWithText("Your sheet music").assertExists()
         assertTrue(!left)
     }
@@ -559,7 +588,7 @@ class ScreensTest {
         override var music by mutableStateOf(BackgroundMusic.OFF)
         override var musicVolume by mutableStateOf(0.5f)
         override val musicName: String? = "My favourite song"
-        override val pieces = Songs(ApplicationProvider.getApplicationContext<android.content.Context>().assets).sections.flatMap { it.second }
+        override val pieces = Songs(ApplicationProvider.getApplicationContext<android.content.Context>().assets).sections.flatMap { it.rows }
         override fun chooseMusic(id: String) { music = id }
         override fun changeMusicVolume(value: Float) { musicVolume = value }
         override fun pickMusic() = Unit

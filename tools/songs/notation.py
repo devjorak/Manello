@@ -8,6 +8,8 @@ import collections
 
 import mido
 
+import printed
+
 ALTER = {-2: "B", -1: "b", 0: "-", 1: "#", 2: "x"}
 SIGNS = {
     "staccato": "STACCATO", "accent": "ACCENT", "tenuto": "TENUTO", "staccatissimo": "STACCATISSIMO", "fermata": "FERMATA",
@@ -175,6 +177,14 @@ def describe(path, hands, per_beat, trill=""):
             if clef != clefs[h]:
                 clefs[h] = clef
                 mark(h, "CLEF", e.beat, word=clef)
+
+    extra, is_better = printed.read(path.parent.name, path.parent, found)
+    if is_better:
+        marks = {m for m in marks if m[2].split()[1] not in ("LOUDNESS", "LOUDER", "SOFTER")}
+    for kind, h, start, end, word in extra:
+        # Bars that are matched twice at a repeat say the same thing twice.
+        if not (kind == "WORDS" and any(t.startswith("@mark WORDS") and abs(now - tick(start)) < 3 and t.split(" ", 4)[4:] == [word] for _, now, t in marks)):
+            mark(h, kind, start, end, word=word)
 
     # The same loudness for both hands is written once, between the staves.
     for h, now, text in sorted(marks):

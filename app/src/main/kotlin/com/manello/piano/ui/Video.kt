@@ -128,7 +128,7 @@ fun VideoPanel(
                         if (starts.size > 1) Choices("Start at", null, starts, start, { if (it == Start.HERE) "Here, ${clock(now)}" else it.label }) { start = it }
                         val lengths = LENGTHS.filter { it == 0 || from + it * speed < end - 0.5 }
                         if (start != Start.LOOP && lengths.size > 1) {
-                            Choices("How long", null, lengths, if (length in lengths) length else 0, { if (it == 0) (if (from > 0) "To the end" else "Whole song") + ", ${clock((end - from) / speed)}" else "$it seconds" }) { length = it }
+                            Choices("How long", null, lengths, if (length in lengths) length else 0, { if (it == 0) (if (from > 0) "To the end" else "All of it") + ", ${clock((end - from) / speed)}" else "$it seconds" }) { length = it }
                         }
                     }
                     item { SwitchLine("Hands", null, hasHands) { hasHands = it } }

@@ -94,7 +94,15 @@ class LoadedSong(
     val others: List<Note> = emptyList(),
     /** Notes whose finger the user chose, by index in the fingering. */
     val own: Set<Int> = emptySet(),
-)
+) {
+    /** Beats a minute at the original tempo: what most of the piece has. */
+    val bpm: Double = analysis.song.run {
+        val bar = measures.first { !it.isUpbeat || measures.size == 1 }
+        val beat = 4.0 / bar.denominator * if (bar.denominator >= 8 && bar.numerator % 3 == 0) 3 else 1
+        val end = maxOf(1, (measures.last().beat + measures.last().beats).toInt())
+        60 / (0 until end).map { tempo.toSeconds(it + 1.0) - tempo.toSeconds(it.toDouble()) }.sorted()[end / 2] / beat
+    }
+}
 
 /** How well somebody played along: [percent] of right keys, and the best so far, if there is one. */
 class Result(val percent: Int, val right: Int, val wrong: Int, val before: Int?)
@@ -113,6 +121,10 @@ interface Transport {
     fun mute(hands: Set<Hand>)
     fun press(pitch: Int)
     fun lift(pitch: Int)
+
+    /** The music repeats and gets faster every time, until it has its original tempo. */
+    val isBuildingUp: Boolean get() = false
+    fun buildUp(on: Boolean) = Unit
 
     /** Name of the connected piano, or null. */
     val piano: String? get() = null
@@ -351,7 +363,7 @@ private fun TopBar(
     song: LoadedSong, transport: Transport, narrow: Boolean, picture: String?, onBack: () -> Unit, onDetails: () -> Unit, onWide: (() -> Unit)?, onLook: () -> Unit, onConnect: () -> Unit,
 ) {
     Row(Modifier.fillMaxWidth().height(if (narrow) 48.dp else 64.dp), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onBack) { Icon(Icons.Back, "Back to songs", tint = Palette.Ivory) }
+        IconButton(onBack) { Icon(Icons.Back, "Back to the library", tint = Palette.Ivory) }
         if (!narrow && LocalPictures.current?.faceIn(picture) != null) {
             Portrait(picture, "", Modifier.padding(end = 12.dp).size(36.dp).clip(CircleShape).border(1.dp, Palette.Gold, CircleShape))
         }
@@ -382,7 +394,7 @@ private fun TopBar(
 @Composable
 private fun ShortBar(song: LoadedSong, transport: Transport, onBack: () -> Unit, onDetails: () -> Unit, onOptions: () -> Unit, onWide: (() -> Unit)?) {
     Row(Modifier.fillMaxWidth().height(48.dp).background(Palette.Night.copy(alpha = 0.55f)), verticalAlignment = Alignment.CenterVertically) {
-        IconButton(onBack) { Icon(Icons.Back, "Back to songs", tint = Palette.Ivory) }
+        IconButton(onBack) { Icon(Icons.Back, "Back to the library", tint = Palette.Ivory) }
         IconButton({ transport.seek(0.0) }) { Icon(Icons.Restart, "Back to the start", tint = Palette.Ivory) }
         PlayButton(transport, 40.dp)
         SeekBar(song, transport, Modifier.weight(1f).padding(start = 10.dp))
@@ -413,7 +425,7 @@ private fun PlayButton(transport: Transport, size: Dp) = IconButton(transport::t
 @Composable
 private fun SeekBar(song: LoadedSong, transport: Transport, modifier: Modifier) {
     val duration = maxOf(0.1f, song.analysis.song.duration.toFloat())
-    Slider(transport.time.toFloat().coerceIn(0f, duration), { transport.seek(it.toDouble()) }, modifier.describe("Place in the song"), valueRange = 0f..duration, colors = sliderColors())
+    Slider(transport.time.toFloat().coerceIn(0f, duration), { transport.seek(it.toDouble()) }, modifier.describe("Place in the music"), valueRange = 0f..duration, colors = sliderColors())
 }
 
 @Composable
@@ -432,7 +444,7 @@ private fun Controls(song: LoadedSong, transport: Transport, onOptions: () -> Un
             Clock(song, transport)
         }
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-            Speed(transport)
+            Speed(song, transport)
             Spacer(Modifier.width(8.dp))
             FilterChip(transport.isFollowing, { transport.follow(!transport.isFollowing) }, { Text("Wait for me") })
             Spacer(Modifier.weight(1f))
@@ -450,11 +462,18 @@ private fun Controls(song: LoadedSong, transport: Transport, onOptions: () -> Un
 }
 
 @Composable
-private fun Speed(transport: Transport) {
+private fun Speed(song: LoadedSong, transport: Transport) {
     val percent = Math.round(transport.speed * 100).toInt()
     Row(Modifier.clip(CircleShape).background(Palette.Raised), verticalAlignment = Alignment.CenterVertically) {
         IconButton({ transport.changeSpeed((percent - 10).coerceAtLeast(20) / 100.0) }) { Icon(Icons.Previous, "Slower", tint = Palette.Ivory) }
-        Text("$percent%", style = MaterialTheme.typography.labelLarge, color = Palette.Ivory)
+        // A touch brings the original tempo back.
+        Column(
+            Modifier.clip(RoundedCornerShape(8.dp)).clickable(role = Role.Button, onClickLabel = "Back to the original tempo") { transport.changeSpeed(1.0) },
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Text("$percent%", style = MaterialTheme.typography.labelLarge, color = if (percent == 100) Palette.Gold else Palette.Ivory)
+            Text("${Math.round(song.bpm * transport.speed)} bpm", style = MaterialTheme.typography.labelSmall, color = Palette.Muted, maxLines = 1)
+        }
         IconButton({ transport.changeSpeed((percent + 10).coerceAtMost(200) / 100.0) }) { Icon(Icons.Next, "Faster", tint = Palette.Ivory) }
     }
 }
@@ -508,17 +527,18 @@ private fun Options(song: LoadedSong, transport: Transport, view: View, onView: 
                         }) { transport.mute(it) }
                     }
                     item {
-                        Heading("Speed", null)
-                        Row(Modifier.padding(horizontal = 20.dp)) { Speed(transport) }
+                        Heading("Speed", "100% is the original tempo, ${Math.round(song.bpm)} beats a minute.")
+                        Row(Modifier.padding(horizontal = 20.dp)) { Speed(song, transport) }
                         Spacer(Modifier.height(8.dp))
                     }
-                    item { SwitchLine("Wait for me", "The song stops until you press the right keys", transport.isFollowing) { transport.follow(it) } }
+                    item { SwitchLine("Build up the speed", "Repeats, a little faster each time, from 60% to the original tempo", transport.isBuildingUp) { transport.buildUp(it) } }
+                    item { SwitchLine("Wait for me", "The music stops until you press the right keys", transport.isFollowing) { transport.follow(it) } }
                     item {
-                        SwitchLine("Repeat 4 bars", "From where the song is now", transport.loop != null) {
+                        SwitchLine("Repeat 4 bars", "From where you are now", transport.loop != null) {
                             transport.changeLoop(if (it) fourBars(song.analysis.song, transport.time) else null)
                         }
                     }
-                    item { SwitchLine("Metronome", "Clicks along with the song", transport.isCounting) { transport.count(it) } }
+                    item { SwitchLine("Metronome", "Clicks along with the music", transport.isCounting) { transport.count(it) } }
                     item {
                         val labels = transport.labels
                         HorizontalDivider(Modifier.padding(horizontal = 20.dp, vertical = 12.dp), color = Palette.Line)

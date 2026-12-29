@@ -77,8 +77,56 @@ object Transcriber {
             val to = minOf(grid(map.toBeats(it.endInclusive)), total)
             if (to > from) Mark(Sort.PEDAL, 1, from, to) else null
         }
-        return Written(Song(title, clean.map { it.note }, listOf(TRACK), measures, map, pedals = rung, marks = marks), clean, quarter)
+        val touch = loudness(clean, measures) + short(clean, map, rung)
+        return Written(Song(title, clean.map { it.note }, listOf(TRACK), measures, map, pedals = rung, marks = marks + touch, touch = Touch.PLAYED), clean, quarter)
     }
+
+    /** "p", "mf" and so on where the playing changes, hairpins that lead there, and accents on what stands out. */
+    private fun loudness(notes: List<PlayedNote>, measures: List<Measure>): List<Mark> {
+        val out = ArrayList<Mark>()
+        // The loudest key of a strike is what the ear follows.
+        val strikes = notes.groupBy { it.note.beat }.toSortedMap().map { (beat, chord) -> beat to chord.maxOf { it.note.velocity } }
+        val bars = measures.map { m -> m to strikes.filter { it.first >= m.beat - 1e-6 && it.first < m.beat + m.beats - 1e-6 }.map { it.second }.sorted() }.filter { it.second.isNotEmpty() }
+        val level = bars.map { (_, v) -> v[v.size / 2] }
+        var said = -100
+        var saidAt = 0
+        for (i in bars.indices) {
+            val name = STEPS.last { level[i] >= it.first }.second
+            val before = STEPS.lastOrNull { said >= it.first }?.second
+            // A few points more or less are no other loudness.
+            if (name == before || abs(level[i] - said) < 9) continue
+            if (said >= 0) {
+                val way = if (level[i] > said) 1 else -1
+                var from = i
+                while (from - 1 > saidAt && (level[from] - level[from - 1]) * way > 2) from--
+                if (from < i) out += Mark(if (way > 0) Sort.LOUDER else Sort.SOFTER, 0, bars[from].first.beat, bars[i].first.beat)
+            }
+            out += Mark(Sort.LOUDNESS, 0, bars[i].first.beat, text = name)
+            said = level[i]
+            saidAt = i
+        }
+        for ((i, bar) in bars.withIndex()) if (bar.second.size >= 3) {
+            for (p in notes) if (p.note.velocity >= level[i] + 22 && p.note.beat >= bar.first.beat - 1e-6 && p.note.beat < bar.first.beat + bar.first.beats - 1e-6) out += Mark(Sort.ACCENT, staffOf(p), p.note.beat)
+        }
+        return out.distinct()
+    }
+
+    /** Dots for keys that came up long before their time, unless the pedal kept them ringing. */
+    private fun short(notes: List<PlayedNote>, map: TempoMap, pedals: List<ClosedFloatingPointRange<Double>>): List<Mark> =
+        notes.groupBy { it.note.beat to staffOf(it) }.filter { (_, chord) ->
+            chord.all { p ->
+                val written = map.toSeconds(p.note.beat + p.note.beats) - map.toSeconds(p.note.beat)
+                p.note.beats in 0.24..1.01 && p.note.end - p.note.start < written * SHORT && pedals.none { it.start < p.note.end && it.endInclusive > p.note.start }
+            }
+        }.map { (where, _) -> Mark(Sort.STACCATO, where.second, where.first) }
+
+    private fun staffOf(p: PlayedNote) = if (p.hand == Hand.LEFT || p.hand == null && p.note.pitch < 60) 1 else 0
+
+    /** From which velocity on a loudness has its name. */
+    private val STEPS = listOf(0 to "ppp", 20 to "pp", 36 to "p", 52 to "mp", 64 to "mf", 80 to "f", 97 to "ff", 113 to "fff")
+
+    /** A key held for less than this share of its time is staccato. */
+    private const val SHORT = 0.45
 
     private fun grid(beat: Double) = Math.round(beat * 2) / 2.0
 
@@ -106,6 +154,8 @@ object Transcriber {
      * means that as a rest.
      */
     private fun holdLength(played: Double, gap: Double?): Double {
+        // Staccato: a dot, and not a tiny note with a rest behind it.
+        if (gap != null && gap in 0.24..1.01 && played < gap * 0.42) return gap
         if (gap != null && gap <= 4.0 && played > gap * 0.62 && played < gap + maxOf(0.3, gap * 0.25)) return gap
         val nice = doubleArrayOf(0.25, 0.5, 0.75, 1.0, 1.5, 2.0, 3.0, 4.0, 6.0, 8.0, 12.0, 16.0)
         val best = nice.minByOrNull { abs(ln(it / maxOf(played, 0.1))) }!!

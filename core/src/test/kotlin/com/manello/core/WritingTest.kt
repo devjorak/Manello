@@ -39,9 +39,15 @@ class WritingTest {
         assertEquals(lengths, w.notes.map { it.note.beats })
     }
 
-    @Test fun `short touches stay short and rests stay rests`() {
-        val keys = (0 until 8).map { KeyPress(60 + it, it * 0.5, it * 0.5 + 0.1, 80, Hand.RIGHT, 1) }
-        for (n in Transcriber.write("x", keys, steady = 0.5).notes) assertEquals(0.25, n.note.beats, 1e-9)
+    @Test fun `short touches get a dot and rests stay rests`() {
+        fun keys(hold: Double) = (0 until 8).map { KeyPress(60 + it, it * 0.5, it * 0.5 + hold, 80, Hand.RIGHT, 1) }
+        // A teacher writes a quarter with a dot, and not a sixteenth with rests behind it.
+        val short = Transcriber.write("x", keys(0.1), steady = 0.5)
+        for (n in short.notes.dropLast(1)) assertEquals(1.0, n.note.beats, 1e-9)
+        assertEquals(7, short.song.marks.count { it.sort == Sort.STACCATO })
+        val half = Transcriber.write("x", keys(0.25), steady = 0.5)
+        for (n in half.notes) assertEquals(0.5, n.note.beats, 1e-9)
+        assertTrue(half.song.marks.none { it.sort == Sort.STACCATO })
     }
 
     @Test fun `a bass note held under a melody keeps its length`() {
@@ -90,5 +96,23 @@ class WritingTest {
         val w = Transcriber.write("x", emptyList())
         assertEquals(1, w.song.measures.size)
         assertEquals(0, Engraver.engrave(w.song, w.notes).bars[0].chords.flatten().size)
+    }
+
+    @Test fun `loud, soft, short and stressed notes are written, and open again as they were played`() {
+        // Four bars that grow from soft to loud, one accent, and a bar of short notes.
+        val levels = listOf(42, 42, 58, 72, 90, 90)
+        val keys = (0 until 24).map { i ->
+            val loud = levels[i / 4] + if (i == 6) 30 else 0
+            KeyPress(60 + i % 5, i * 0.5, i * 0.5 + if (i / 4 == 5) 0.12 else 0.45, loud, Hand.RIGHT, 1)
+        }
+        val w = Transcriber.write("x", keys, steady = 0.5)
+        fun look(marks: List<Mark>) = marks.filter { it.sort != Sort.WORDS && it.sort != Sort.CLEF }.map { "${it.sort} ${it.beat} ${it.end} ${it.text}".trim() }.sorted()
+        val marks = look(w.song.marks)
+        assertEquals(listOf("LOUDNESS 0.0 0.0 p", "LOUDNESS 16.0 16.0 f"), marks.filter { it.startsWith("LOUDNESS 0.0") || it.startsWith("LOUDNESS 16.0") })
+        assertTrue("$marks", marks.any { it.startsWith("LOUDER") } && "ACCENT 6.0 6.0" in marks && marks.count { it.startsWith("STACCATO") } == 3)
+        val back = SongReader.read(MusicXmlWriter.write(w.song, w.notes, w.beat), "x.musicxml")
+        assertEquals(marks, look(back.marks))
+        assertEquals(Touch.PLAYED, back.touch)
+        for ((a, b) in w.song.notes.zip(back.notes)) assertEquals(a.velocity.toDouble(), b.velocity.toDouble(), 1.0)
     }
 }

@@ -212,7 +212,7 @@ class Library(private val context: Context) {
     fun read(uri: Uri): Pair<String, ByteArray> {
         val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
             if (it.moveToFirst()) it.getString(0) else null
-        } ?: uri.lastPathSegment ?: "Song"
+        } ?: uri.lastPathSegment ?: "Music"
         val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
             val out = java.io.ByteArrayOutputStream()
             val buffer = ByteArray(16_384)
@@ -220,7 +220,7 @@ class Library(private val context: Context) {
                 val n = input.read(buffer)
                 if (n < 0) break
                 out.write(buffer, 0, n)
-                if (out.size() > LARGEST) throw SongFormatException("This file is too big to be a song.")
+                if (out.size() > LARGEST) throw SongFormatException("This file is too big to be music.")
             }
             out.toByteArray()
         } ?: throw SongFormatException("This file could not be opened.")

@@ -20,7 +20,7 @@ class SongsTest {
 
     /** A stored fingering that breaks a limit is thrown away, so the same plan coming back means that it held. */
     @Test fun `every song that comes with the app can be played`() {
-        val included = songs.sections.drop(1).flatMap { it.second }
+        val included = songs.sections.drop(1).flatMap { it.rows }
         assertTrue(included.size > 60)
         assertEquals(included.size, included.map { it.id }.toSet().size)
         for (row in included) {
