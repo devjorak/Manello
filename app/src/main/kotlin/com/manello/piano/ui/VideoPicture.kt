@@ -48,6 +48,8 @@ data class VideoPlan(
     val hasHands: Boolean = true,
     val hasSheet: Boolean = false,
     val hasTitle: Boolean = true,
+    /** The composer or the name of the file, below the title. */
+    val hasAbout: Boolean = true,
     val hasName: Boolean = true,
     /** Sixty pictures a second instead of thirty. */
     val isSmooth: Boolean = true,
@@ -153,13 +155,14 @@ class VideoPicture(
         val big = if (shape == VideoShape.WIDE) 30.sp else 26.sp
         val name = measurer.measure(song.title, TextStyle(fontFamily = FontFamily.Serif, fontWeight = FontWeight.Bold, fontSize = big, color = Palette.Ivory.copy(alpha = shown), textAlign = TextAlign.Center), maxLines = 2, overflow = TextOverflow.Ellipsis, constraints = room)
         val about = measurer.measure(song.about, TextStyle(fontSize = 15.sp, color = Palette.Gold.copy(alpha = shown), textAlign = TextAlign.Center), maxLines = 1, overflow = TextOverflow.Ellipsis, constraints = room)
+        val hasAbout = plan.hasAbout && song.about.isNotEmpty()
         val gap = 4.dp.toPx()
-        val all = name.size.height + gap + about.size.height
+        val all = name.size.height + if (hasAbout) gap + about.size.height else 0f
         // Clear of the sheet music, and of what the sites write at the very top.
         val top = if (hasBand) maxOf(h * 0.035f, (titleEnd - all) / 2 + h * 0.012f) else fallTop + 22.dp.toPx()
         if (!hasBand) drawRect(Brush.verticalGradient(listOf(Palette.Night.copy(alpha = 0.94f * shown), Palette.Night.copy(alpha = 0.85f * shown), Color.Transparent), fallTop, top + all + 40.dp.toPx()), Offset(0f, fallTop), Size(size.width, top + all + 40.dp.toPx() - fallTop))
         drawText(name, topLeft = Offset((size.width - name.size.width) / 2, top))
-        drawText(about, topLeft = Offset((size.width - about.size.width) / 2, top + name.size.height + gap))
+        if (hasAbout) drawText(about, topLeft = Offset((size.width - about.size.width) / 2, top + name.size.height + gap))
     }
 
     /** The finger numbers that lie on top of the hands. [target] covers the space below [keyTop]. */

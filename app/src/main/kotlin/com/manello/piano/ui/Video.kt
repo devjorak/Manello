@@ -101,13 +101,16 @@ fun VideoPanel(
     var hasHands by rememberSaveable { mutableStateOf(true) }
     var hasSheet by rememberSaveable { mutableStateOf(false) }
     var hasTitle by rememberSaveable { mutableStateOf(true) }
+    // The name of a file is of no use to those who watch. The name of a composer is.
+    val isFile = song.isFile
+    var hasAbout by rememberSaveable { mutableStateOf(!isFile) }
     var wantsName by rememberSaveable { mutableStateOf(false) }
     val hasName = onShop != null || wantsName
     var isSmooth by rememberSaveable { mutableStateOf(true) }
 
     val from = when (start) { Start.BEGINNING -> 0.0; Start.HERE -> now; Start.LOOP -> loop?.start ?: 0.0 }
     val to = if (start == Start.LOOP && loop != null) loop.endInclusive else if (length == 0) end else minOf(end, from + length * speed)
-    val plan = VideoPlan(shape, from, to, hasHands, hasSheet, hasTitle, hasName, isSmooth)
+    val plan = VideoPlan(shape, from, to, hasHands, hasSheet, hasTitle, hasAbout, hasName, isSmooth)
 
     BoxWithConstraints(Modifier.fillMaxSize(), contentAlignment = Alignment.BottomCenter) {
         val short = maxHeight < 480.dp
@@ -133,7 +136,8 @@ fun VideoPanel(
                     }
                     item { SwitchLine("Hands", null, hasHands) { hasHands = it } }
                     item { SwitchLine("Sheet music", "On a strip above the falling notes", hasSheet) { hasSheet = it } }
-                    item { SwitchLine("Title", null, hasTitle) { hasTitle = it } }
+                    item { SwitchLine("Title", song.title, hasTitle) { hasTitle = it } }
+                    if (hasTitle && song.about.isNotEmpty()) item { SwitchLine(if (isFile) "File name" else "Composer", "${song.about}, below the title", hasAbout) { hasAbout = it } }
                     item {
                         if (onShop != null) Way("Remove the watermark", "The name ${BuildConfig.APP_NAME} above the keys", Icons.Stars, onShop)
                         else SwitchLine("Made with ${BuildConfig.APP_NAME}", "A small name above the keys", wantsName) { wantsName = it }
@@ -208,7 +212,8 @@ private fun VideoPreview(song: LoadedSong, plan: VideoPlan, speed: Double, label
             val density = LocalDensity.current
             val top = with(density) { shown.keyTop.toDp() }
             val room = with(density) { (height - shown.keyTop).toDp() }
-            AndroidView(::HandsView, Modifier.fillMaxWidth().offset(y = top).height(room), update = { layer -> shown.hands(time())?.let(layer::show) })
+            val above = with(density) { (shown.keyTop - shown.handTop).toDp() }
+            AndroidView(::HandsView, Modifier.fillMaxWidth().offset(y = top - above).height(room + above), update = { layer -> shown.hands(time())?.let(layer::show) })
             Canvas(Modifier.fillMaxWidth().offset(y = top).height(room)) { with(shown) { paintNumbers(time()) } }
         }
     }

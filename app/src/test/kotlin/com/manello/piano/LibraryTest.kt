@@ -52,8 +52,12 @@ class LibraryTest {
         assertNull(library.pictureOf(two))
         library.givePicture(two, "bach")
         assertEquals(mapOf(one to "own 1", two to "bach"), library.ownPictures)
+        library.giveIcon(one, "chopin")
+        assertEquals("the card can show another one", mapOf(one to "chopin"), library.ownIcons)
+        assertEquals("own 1", library.pictureOf(one))
         library.remove(one)
         assertEquals(mapOf(two to "bach"), library.ownPictures)
+        assertEquals(emptyMap<String, String>(), library.ownIcons)
         assertEquals("the picture of all others stays", Pictures.AUTO, library.picture)
     }
 }

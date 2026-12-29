@@ -51,12 +51,11 @@ jobs:
           sudo udevadm trigger --name-match=kvm
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          # Android 11, because the video encoder of the virtual Android 14 can't read what this driver draws.
+          # Not Android 14: its virtual phone breaks down in the usual driver when it has a lot to draw,
+          # and with the driver that holds ("swangle_indirect"), its video encoder can't read the pictures.
           api-level: 30
           arch: x86_64
           target: google_apis
-          # The program of the virtual phone breaks down in its usual driver, "swiftshader_indirect", when it has a lot to draw.
-          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim
           script: >-
             ./gradlew -Ptrial :app:connectedTrialAndroidTest;
             result=$?;

@@ -108,7 +108,8 @@ class MainActivity : ComponentActivity() {
 private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provides model.pictures, LocalHandLook provides model.look.hands, LocalStageLook provides model.look.stage, LocalWatermark provides !model.shop.isClean, LocalIcon provides model::iconOf) {
     val context = LocalContext.current
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let(model::open) }
-    val picturePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? -> uri?.let(model::ownPicture) }
+    val picturePicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? -> uri?.let { model.ownPicture(it, isIcon = false) } }
+    val iconPicker = rememberLauncherForActivityResult(ActivityResultContracts.PickVisualMedia()) { uri: Uri? -> uri?.let { model.ownPicture(it, isIcon = true) } }
     val musicPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? -> uri?.let(model::ownMusic) }
     val videoSaver = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("video/mp4")) { uri: Uri? -> model.studio.saveTo(uri) }
     val bluetoothSwitch = rememberLauncherForActivityResult(ActivityResultContracts.StartActivityForResult()) { model.searchPianos() }
@@ -211,6 +212,7 @@ private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provid
     LaunchedEffect(model.picking) {
         when (model.picking) {
             AppModel.Picking.PICTURE -> picturePicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
+            AppModel.Picking.ICON -> iconPicker.launch(PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly))
             AppModel.Picking.MUSIC -> musicPicker.launch(arrayOf("audio/*", "application/ogg"))
             null -> Unit
         }

@@ -72,6 +72,10 @@ interface LookChoices {
     val picture: String
     /** The piece that the picture is for, or null when it is for all without one of their own. */
     val pictureOf: String?
+    /** The picture on the card of that piece, or null when it is the one behind the music. */
+    val icon: String?
+    fun chooseIcon(id: String?)
+    fun pickIcon()
     val pictureStrength: Float
     fun choosePicture(id: String)
     fun changePictureStrength(value: Float)
@@ -126,9 +130,13 @@ fun LookPanel(choices: LookChoices, start: LookTab = LookTab.HANDS, onClose: () 
                         items(PianoSound.entries, key = { it.name }) { s -> MusicLine(s.title, s.about, choices.sound == s) { choices.changeSound(s) } }
                     }
                     LookTab.PICTURE -> LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
-                        item { choices.pictureOf.let { Title(if (it == null) "Background picture" else "Picture of this piece", if (it == null) "For free play and for all pieces that have no picture of their own." else "Only for $it. It is behind the music and on its card in your library.") } }
-                        item { PictureRow(choices) }
+                        item { choices.pictureOf.let { Title(if (it == null) "Background picture" else "Picture of this piece", if (it == null) "For free play and for all pieces that have no picture of their own." else "Only for $it. Behind the music.") } }
+                        item { PictureRow("pictures", choices.picture, choices::choosePicture, choices::pickPicture) }
                         item { LabelledSlider("Dim", "Clear", choices.pictureStrength, choices::changePictureStrength, "How clearly the picture shows") }
+                        if (choices.pictureOf != null) {
+                            item { Title("Picture on its card", "What it looks like in your library.") }
+                            item { PictureRow("icons", choices.icon, choices::chooseIcon, choices::pickIcon) { Tile("Same as above", choices.picture.takeIf { it != Pictures.AUTO && it != Pictures.SKY }, choices.icon == null, Icons.Paint) { choices.chooseIcon(null) } } }
+                        }
                     }
                     LookTab.MUSIC -> MusicTab(choices)
                 }
@@ -210,14 +218,15 @@ private fun MusicTab(choices: LookChoices) = LazyColumn(Modifier.testTag("music"
     items(choices.pieces, key = { it.id }) { p -> MusicLine(p.title, p.subtitle, choices.music == p.id) { choices.chooseMusic(p.id) } }
 }
 
+/** All pictures in a row. [first] comes before them. */
 @Composable
-private fun PictureRow(choices: LookChoices) {
+private fun PictureRow(tag: String, chosen: String?, onChoose: (String) -> Unit, onPick: () -> Unit, first: (@Composable () -> Unit)? = null) {
     val pictures = LocalPictures.current
-    LazyRow(Modifier.testTag("pictures"), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
-        item { Tile("Match the piece", null, choices.picture == Pictures.AUTO, Icons.Note) { choices.choosePicture(Pictures.AUTO) } }
-        item { Pictures.isOwn(choices.picture).let { Tile("My photo", if (it) choices.picture else null, it, Icons.Photo, choices::pickPicture) } }
-        for (e in pictures?.all.orEmpty().sortedBy { it.isComposer }) item(key = e.id) { Tile(e.name, e.id, choices.picture == e.id, null) { choices.choosePicture(e.id) } }
-        item { Tile("Night sky", null, choices.picture == Pictures.SKY, Icons.Stars) { choices.choosePicture(Pictures.SKY) } }
+    LazyRow(Modifier.testTag(tag), contentPadding = PaddingValues(horizontal = 20.dp, vertical = 10.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+        if (first != null) item { first() } else item { Tile("Match the piece", null, chosen == Pictures.AUTO, Icons.Note) { onChoose(Pictures.AUTO) } }
+        item { (chosen != null && Pictures.isOwn(chosen)).let { Tile("My photo", if (it) chosen else null, it, Icons.Photo, onPick) } }
+        for (e in pictures?.all.orEmpty().sortedBy { it.isComposer }) item(key = e.id) { Tile(e.name, e.id, chosen == e.id, null) { onChoose(e.id) } }
+        if (first == null) item { Tile("Night sky", null, chosen == Pictures.SKY, Icons.Stars) { onChoose(Pictures.SKY) } }
     }
 }
 

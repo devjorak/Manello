@@ -96,6 +96,9 @@ class LoadedSong(
     /** Notes whose finger the user chose, by index in the fingering. */
     val own: Set<Int> = emptySet(),
 ) {
+    /** Whether [about] is only the name of the file, because nobody knows more. */
+    val isFile get() = about.substringAfterLast('.', "").lowercase() in setOf("mid", "midi", "kar", "mxl", "musicxml", "xml")
+
     /** Beats a minute at the original tempo: what most of the piece has. */
     val bpm: Double = analysis.song.run {
         val bar = measures.first { !it.isUpbeat || measures.size == 1 }
