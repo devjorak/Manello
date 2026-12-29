@@ -104,7 +104,7 @@ The comfort weights in `Hands.kt` were learned from about 6,800 finger numbers t
 
 To sign from the command line instead, put a `keystore.properties` file in this folder with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`, then run `./gradlew :app:bundleRelease`. Git ignores that file.
 
-The app id is `com.himanade.piano`. It can't be changed after the first upload.
+The app id is `com.himanade.app`. It can't be changed after the first upload.
 
 Play asks for a privacy policy link. [PRIVACY.md](PRIVACY.md) is written for that.
 
