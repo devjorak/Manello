@@ -430,6 +430,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         current = null
         screen = Screen.Working(title)
         work = viewModelScope.launch {
+            audio.isWaiting = true
             try {
                 block()
             } catch (cancelled: CancellationException) {
@@ -439,6 +440,9 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
             } catch (e: Exception) {
                 Log.w("Manello", "Could not open $title", e)
                 fail("Something in this file could not be read.")
+            } finally {
+                // Another piece may be opening by now.
+                if (screen !is Screen.Working) audio.isWaiting = false
             }
         }
     }
@@ -990,8 +994,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         yours = rows()
         // Slow on some devices, so songs open without waiting for it.
         viewModelScope.launch {
-            withContext(Dispatchers.IO) { audio.load { !isActive } }
-            soundReady()
+            withContext(Dispatchers.IO) { audio.load({ !isActive }) { launch(Dispatchers.Main) { soundReady() } } }
         }
     }
 
