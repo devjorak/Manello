@@ -3,51 +3,62 @@ name: Build
 on:
   push:
     branches: [claude/device-pictures]
+  pull_request:
 
 permissions:
   contents: read
 
 jobs:
-  find:
-    name: ${{ matrix.what }}
+  device:
     runs-on: ubuntu-latest
-    timeout-minutes: 25
+    timeout-minutes: 40
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - {what: same-1}
-          - {what: same-2}
-          - {what: trial, type: trial}
-          - {what: trial-old-phone-program, type: trial, build: 12414864}
-          - {what: old-phone-program, build: 12414864}
-          - {what: older-phone-program, build: 11237101}
-          - {what: swangle, gpu: swangle_indirect}
-          - {what: four-cores, cores: 4}
-          - {what: android-11, api: 30}
+      matrix: {api: [30, 34]}
     steps:
       - uses: actions/checkout@v4
-        with: {fetch-depth: 0}
-      - run: |
-          cp -r .github /tmp/tools
-          true
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: 21
       - uses: gradle/actions/setup-gradle@v4
-      - run: |
+      - name: Allow hardware acceleration
+        run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-      - run: sudo apt-get install -y -q gdb | tail -1
-      - run: if [ "${{ matrix.type }}" = trial ]; then ./gradlew -q -Ptrial :app:assembleTrial :app:assembleTrialAndroidTest; else ./gradlew -q :app:assembleDebug :app:assembleDebugAndroidTest; fi
       - uses: reactivecircus/android-emulator-runner@v2
         with:
-          api-level: ${{ matrix.api || 34 }}
+          api-level: ${{ matrix.api }}
           arch: x86_64
           target: google_apis
-          cores: ${{ matrix.cores || 2 }}
-          emulator-build: ${{ matrix.build }}
-          emulator-options: -no-window -gpu ${{ matrix.gpu || 'swiftshader_indirect' }} -no-snapshot -noaudio -no-boot-anim
-          script: bash .github/stress.sh handsPlayAFamousPiece 5 ${{ matrix.type || 'debug' }}
+          emulator-options: -no-window -gpu swangle_indirect -no-snapshot -noaudio -no-boot-anim
+          script: >-
+            timeout 900 ./gradlew -Ptrial :app:connectedTrialAndroidTest;
+            result=$?;
+            mkdir -p shots;
+            for f in $(timeout 30 adb shell ls /sdcard/ | tr -d '\r' | grep png); do timeout 30 adb pull /sdcard/$f shots/; done;
+            timeout 30 adb logcat -d -s Manello:* AndroidRuntime:E System.err:W;
+            exit $result
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: device-screens-${{ matrix.api }}
+          path: shots
+      - name: Print small pictures
+        if: always()
+        timeout-minutes: 3
+        run: |
+          pip install -q --break-system-packages pillow
+          python3 - <<'PY'
+          import base64, glob, io, os
+          from PIL import Image
+          for f in sorted(glob.glob("shots/*.png")):
+              i = Image.open(f).convert("RGB")
+              i.thumbnail((900, 900))
+              b = io.BytesIO()
+              i.save(b, "JPEG", quality=80)
+              t = base64.b64encode(b.getvalue()).decode()
+              for k in range(0, len(t), 3000):
+                  print("PIC", os.path.basename(f), t[k:k + 3000])
+          PY
