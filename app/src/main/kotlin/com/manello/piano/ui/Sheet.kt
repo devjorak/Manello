@@ -76,6 +76,9 @@ private fun playheadOf(style: SheetStyle) = if (style == SheetStyle.LIGHT) 0.42f
 /** Room for the names of the chords above everything else, in staff spaces. */
 private const val CHORD_ROOM = 2.7f
 
+/** Seconds that the name of a chord flies. */
+private const val FLIGHT = 1.2f
+
 /** Where the two staves sit, in staff spaces from the top. High and low notes push them apart. */
 private class Frame(val upper: Float, val lower: Float, val height: Float) {
     companion object {
@@ -150,7 +153,7 @@ fun SheetLine(
     fun playheadAt(width: Float, space: Float) = maxOf(width * (playhead ?: playheadOf(look.sheet)), (Engraver.HEADER.toFloat() + 1.5f) * space)
 
     Canvas(
-        modifier.clipToBounds()
+        modifier
             .pointerInput(score) {
                 detectHorizontalDragGestures { change, dx ->
                     change.consume()
@@ -224,7 +227,7 @@ fun SheetPage(
     var pinch by remember { mutableFloatStateOf(1f) }
     val zoom by rememberUpdatedState(look.zoom)
     val change by rememberUpdatedState(onZoom)
-    BoxWithConstraints(modifier.background(if (lights) Palette.Night.copy(alpha = 0.74f) else Palette.Paper).clipToBounds().pointerInput(Unit) {
+    BoxWithConstraints(modifier.background(if (lights) Palette.Night.copy(alpha = 0.36f) else Palette.Paper).clipToBounds().pointerInput(Unit) {
         awaitEachGesture {
             awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
             do {
@@ -329,7 +332,7 @@ private class SheetBrush(
     /** Behind the music: paper, or some shade over the picture. */
     fun DrawScope.ground(isStrip: Boolean) {
         if (!lights) drawRect(Palette.Paper)
-        else if (isStrip) drawRect(Brush.verticalGradient(0f to Palette.Night.copy(alpha = 0.62f), 0.8f to Palette.Night.copy(alpha = 0.5f), 1f to Palette.Night.copy(alpha = 0.3f)))
+        else if (isStrip) drawRect(Brush.verticalGradient(0f to Palette.Night.copy(alpha = 0.26f), 0.8f to Palette.Night.copy(alpha = 0.2f), 1f to Palette.Night.copy(alpha = 0.06f)))
     }
 
     /** Draws a music glyph with its origin at [x], [y]. Music fonts are four spaces to the em. */
@@ -343,7 +346,13 @@ private class SheetBrush(
         drawText(laid, color, topLeft = Offset(center.x - laid.size.width / 2f, center.y - laid.size.height / 2f))
     }
 
+    /** The music stays inside its strip. Names of chords fly out of it. */
     fun DrawScope.drawLine(notes: List<PlayedNote>, now: Double, playhead: Float, space: Float, time: Double) {
+        clipRect { drawMusic(notes, now, playhead, space, time) }
+        flights(now, playhead)
+    }
+
+    private fun DrawScope.drawMusic(notes: List<PlayedNote>, now: Double, playhead: Float, space: Float, time: Double) {
         begin(notes, space, time, now)
         val origin = playhead - s(now)
         val left = maxOf(0f, origin)
@@ -394,7 +403,7 @@ private class SheetBrush(
 
     private fun middles() = floatArrayOf(middle(0), middle(1))
 
-    /** The chords above the upper staff. On the sliding line a name takes off when its chord sounds. */
+    /** The chords above the upper staff. On the sliding line a name takes off when its chord sounds, see [flights]. */
     private fun DrawScope.names(from: Double, to: Double, origin: Float, flies: Boolean) {
         val big = maxOf(space * 2.05f, if (flies) 0f else 12.sp.toPx())
         val y = space * 1.5f
@@ -408,21 +417,31 @@ private class SheetBrush(
             val start = tempo.toSeconds(h.beat)
             val age = (time - start).toFloat()
             val laid = text.measure(h.name, MANNER.copy(fontSize = big.toSp()), softWrap = false)
-            if (flies && age > 0) {
-                val u = age / 0.9f
-                if (u >= 1) continue
-                val color = lerp(colours.light(Hand.RIGHT, start), Color.White, 0.35f * (1 - u)).copy(alpha = (1 - u * u))
-                withTransform({
-                    translate(x + space * 1.2f * u, y - space * 2.2f * u * u)
-                    rotate(-16f * u, Offset.Zero)
-                    scale(1 + 0.25f * u, 1 + 0.25f * u, Offset.Zero)
-                }) { drawText(laid, color, Offset(0f, -laid.size.height / 2f)) }
-                continue
-            }
+            if (flies && age > 0) continue
             if (x < free) continue
             free = x + laid.size.width + space * 0.6f
             val isNow = age >= 0 && time < tempo.toSeconds(h.end)
             drawText(laid, if (isNow) colours.light(Hand.RIGHT, start) else pen(x, 0.92f), Offset(x, y - laid.size.height / 2f))
+        }
+    }
+
+    /** Names of chords on their way up from the [playhead]. They fade out in the air, and nothing cuts them off. */
+    private fun DrawScope.flights(now: Double, playhead: Float) {
+        val big = space * 2.05f
+        var i = harmonies.binarySearchBy(now) { score.xAt(it.beat) }.let { if (it >= 0) it else -it - 2 }
+        while (i >= 0) {
+            val h = harmonies[i--]
+            val start = tempo.toSeconds(h.beat)
+            val u = (time - start).toFloat() / FLIGHT
+            if (u >= 1) break
+            if (u <= 0) continue
+            val laid = text.measure(h.name, MANNER.copy(fontSize = big.toSp()), softWrap = false)
+            val color = lerp(colours.light(Hand.RIGHT, start), Color.White, 0.35f * (1 - u)).copy(alpha = 1 - u * u)
+            withTransform({
+                translate(playhead + space * 1.6f * u, space * 1.5f - space * 3.4f * u * u)
+                rotate(-16f * u, Offset.Zero)
+                scale(1 + 0.25f * u, 1 + 0.25f * u, Offset.Zero)
+            }) { drawText(laid, color, Offset(0f, -laid.size.height / 2f)) }
         }
     }
 

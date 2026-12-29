@@ -354,7 +354,7 @@ fun SongScreen(
                             )
                         }
                     }
-                    if (view == View.SHEET && LocalWatermark.current) Watermark(Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 10.dp).size(140.dp, 24.dp), if (stage.sheet == SheetStyle.PAPER) Palette.Ink else Palette.Ivory)
+                    if (view == View.SHEET && LocalWatermark.current) if (BuildConfig.TESTER) BigWatermark(Modifier.fillMaxSize(), if (stage.sheet == SheetStyle.PAPER) Palette.Ink else Palette.Ivory) else Watermark(Modifier.align(Alignment.BottomEnd).padding(end = 14.dp, bottom = 10.dp).size(140.dp, 24.dp), if (stage.sheet == SheetStyle.PAPER) Palette.Ink else Palette.Ivory)
                 }
                 if (!short) Controls(song, transport) { options = true }
             }

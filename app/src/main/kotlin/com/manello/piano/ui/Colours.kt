@@ -85,7 +85,7 @@ class NoteColours private constructor(val id: String, val title: String, lefts: 
             pair("ISLANDS", "Sea and sun", 0xFF4F8DFF, 0xFFFFD23F),
             pair("BASIL", "Basil and tomato", 0xFF4CCB7B, 0xFFFF6A5C),
             pair("RUBY", "Ruby and sapphire", 0xFFFF4D6D, 0xFF5686FF),
-            pair("NEON", "Neon", 0xFFFF45E0, 0xFF3DF0FF),
+            pair("NEON", "Neon city", 0xFFFF45E0, 0xFF3DF0FF),
             pair("LAVA", "Lava", 0xFFFF5426, 0xFFFFC23D),
             pair("OCEAN", "Ocean", 0xFF2E8FFF, 0xFF3DE8D0),
             pair("GRAPE", "Grape", 0xFF8E4DFF, 0xFFEE7BFF),
