@@ -1,5 +1,10 @@
 package com.manello.piano.ui
 
+import androidx.compose.ui.draw.drawWithContent
+import androidx.compose.ui.graphics.drawscope.inset
+import androidx.compose.ui.graphics.BlendMode
+import androidx.compose.ui.graphics.CompositingStrategy
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.detectTapGestures
@@ -141,12 +146,14 @@ fun Stage(
     /** Shown where the notes fall, if it is a composer. */
     picture: String? = null,
     pictureStrength: Float = 0.5f,
+    /** How far up the notes show, faintly, behind what is above the stage. */
+    peek: Dp = 0.dp,
 ) {
     val text = rememberTextMeasurer(cacheSize = 64)
     val look = LocalStageLook.current
     val hasWatermark = LocalWatermark.current
     val touched = remember { mutableStateMapOf<Int, Int>() }
-    BoxWithConstraints(modifier.clipToBounds()) {
+    BoxWithConstraints(modifier.drawWithContent { clipRect(top = -peek.toPx()) { this@drawWithContent.drawContent() } }) {
         val density = LocalDensity.current
         val widthPx = with(density) { maxWidth.toPx() }
         // Keys stay wide enough to read a finger number on them.
@@ -169,6 +176,9 @@ fun Stage(
         val now by rememberUpdatedState(time)
         val seek by rememberUpdatedState(onSeek)
         val touch by rememberUpdatedState(onNote)
+        if (peek > 0.dp) Canvas(Modifier.fillMaxWidth().height(peek).offset(y = -peek).graphicsLayer(compositingStrategy = CompositingStrategy.Offscreen).clipToBounds()) {
+            drawPeek(top.toPx(), ahead) { drawFalling(scene, time(), it, view(time()), text, labels, look) }
+        }
         Canvas(Modifier.fillMaxWidth().height(top).clipToBounds()) {
             val t = time()
             val v = view(t)
@@ -478,3 +488,16 @@ internal fun DrawScope.drawKeyboard(
     drawRect(Brush.verticalGradient(listOf(Color(0xFF17181F), Color(0xF00B0C11)), height, size.height), Offset(0f, height), Size(size.width, size.height - height))
     drawRect(Palette.Ivory.copy(alpha = 0.14f), Offset(0f, height), Size(size.width, 1.dp.toPx()))
 }
+
+/**
+ * Notes on their way down to a stage that is [below] high and shows the next [ahead] seconds, for the strip right above
+ * it. They come out of nothing, so that the sheet music in front of them stays easy to read.
+ */
+internal fun DrawScope.drawPeek(below: Float, ahead: Double, falling: DrawScope.(Double) -> Unit) {
+    val all = below + size.height
+    inset(0f, 0f, 0f, -below) { falling(ahead * all / below) }
+    drawRect(Brush.verticalGradient(0f to Color.Transparent, 0.55f to Color.Black.copy(alpha = 0.22f), 1f to Color.Black.copy(alpha = 0.65f)), blendMode = BlendMode.DstIn)
+}
+
+/** How much of the height of the sheet the notes pass behind. */
+internal const val PEEK = 0.42f

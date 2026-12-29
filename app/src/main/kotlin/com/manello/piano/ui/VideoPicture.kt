@@ -1,5 +1,8 @@
 package com.manello.piano.ui
 
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.Paint
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import android.content.Context
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -141,6 +144,11 @@ class VideoPicture(
             drawFalling(song.scene, time, ahead, v, measurer, labels, stage)
             drawStrikes(song.scene, emptyList(), time, v, stage)
             if (plan.hasName && !BuildConfig.TESTER) drawWatermark(measurer, Offset(size.width - 16.dp.toPx(), size.height - 44.dp.toPx()), size = 20f)
+        }
+        if (sheet != null && stage.sheet == SheetStyle.LIGHT) band(fallTop - sheetHeight * PEEK, fallTop) {
+            drawIntoCanvas { it.saveLayer(Rect(Offset.Zero, size), Paint()) }
+            drawPeek(keyTop - fallTop, ahead) { drawFalling(song.scene, time, it, v, measurer, labels, stage) }
+            drawIntoCanvas { it.restore() }
         }
         if (sheet != null) inset(0f, fallTop - sheetHeight, 0f, size.height - fallTop) { with(sheet) { draw(time) } }
         band(keyTop.toFloat(), size.height) {

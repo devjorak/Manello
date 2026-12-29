@@ -1,5 +1,6 @@
 package com.manello.piano.ui
 
+import androidx.compose.ui.zIndex
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -336,7 +337,7 @@ fun SongScreen(
                         val tempo = analysis.song.tempo
                         val score by produceState(if (stage.hasFingers) song.score else null, song, stage.hasFingers) { value = if (stage.hasFingers) song.score else withContext(Dispatchers.Default) { song.plain } }
                         if (view == View.BOTH) {
-                            Box(Modifier.fillMaxWidth().height(sheetHeight)) { score?.let { SheetLine(it, notes, tempo, { transport.time }, musicFont, transport::seek, Modifier.fillMaxSize()) } }
+                            Box(Modifier.fillMaxWidth().height(sheetHeight).zIndex(1f)) { score?.let { SheetLine(it, notes, tempo, { transport.time }, musicFont, transport::seek, Modifier.fillMaxSize()) } }
                         }
                         if (view == View.SHEET) {
                             score?.let { SheetPage(it, notes, tempo, { transport.time }, transport.isPlaying, musicFont, transport::seek, Modifier.fillMaxSize()) { zoom -> onStage(stage.copy(zoom = zoom)) } }
@@ -351,6 +352,7 @@ fun SongScreen(
                                     editing = it
                                 },
                                 picture = picture, pictureStrength = pictureStrength,
+                                peek = if (view == View.BOTH && stage.sheet == SheetStyle.LIGHT) sheetHeight * PEEK else 0.dp,
                             )
                         }
                     }
