@@ -352,7 +352,7 @@ class Performance(private val style: Style = Style()) {
         /** What the reader writes for a note when no loudness came before it. */
         private const val UNSAID = 80
 
-        private val LEVELS = mapOf("ppp" to 30, "pp" to 39, "p" to 51, "mp" to 62, "mf" to 74, "f" to 88, "ff" to 106, "fff" to 116, "fp" to 51)
+        private val LEVELS = mapOf("ppp" to 36, "pp" to 45, "p" to 57, "mp" to 67, "mf" to 77, "f" to 90, "ff" to 106, "fff" to 116, "fp" to 57)
         private val SHOCKS = setOf("sf", "sfz", "rfz", "fz", "sfp", "fp")
 
         private fun wordSwell(text: String): Double? {

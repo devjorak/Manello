@@ -110,4 +110,18 @@ class SoundTest {
         repeat(20) { player.render(out) }
         assertEquals(0f, out.maxOf { abs(it) }, 1e-7f)
     }
+
+    @Test fun `better recordings can take over while the music plays`() {
+        val player = Player(strings().filter { it.pitch == 60 && it.layer == 3 }, rate).also { it.sound = PianoSound.STUDIO }
+        player.press(60, 90)
+        val out = FloatArray(rate / 2)
+        player.render(out)
+        player.use(strings())
+        val more = FloatArray(rate / 2)
+        player.render(more)
+        assertTrue(more.maxOf { abs(it) } > 0.3f * out.maxOf { abs(it) })
+        player.press(84, 90)
+        player.render(more)
+        assertTrue(more.all { abs(it) < 1.3f } && more.any { it != 0f })
+    }
 }

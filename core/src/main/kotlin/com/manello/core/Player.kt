@@ -37,7 +37,15 @@ class Player(samples: List<Sample>, val sampleRate: Int) {
     private class Loaded(val notes: List<PlayedNote>, val events: List<Event>, val duration: Double, val beats: List<Pair<Double, Boolean>> = emptyList(), val pedals: List<ClosedFloatingPointRange<Double>> = emptyList())
 
     /** The recordings of the nearest note for every key, from soft to loud. */
-    private val byPitch: Array<List<Sample>> = Array(128) { p ->
+    private var byPitch = table(samples)
+
+    /** Changes to other recordings. Strings that sound already keep their own. */
+    fun use(samples: List<Sample>) {
+        val table = table(samples)
+        commands.add { byPitch = table }
+    }
+
+    private fun table(samples: List<Sample>): Array<List<Sample>> = Array(128) { p ->
         val nearest = samples.minOfOrNull { Math.abs(it.pitch - p) }
         samples.filter { Math.abs(it.pitch - p) == nearest }.sortedBy { it.layer }.distinctBy { it.layer }
     }
