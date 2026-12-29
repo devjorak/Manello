@@ -260,13 +260,16 @@ class PlaySongTest {
         val length = reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)!!.toInt() / 1000.0
         assertEquals(plan.to - plan.from + VideoMaker.LEAD + VideoMaker.CUT_TAIL, length, 0.3)
         assertEquals("yes", reader.extractMetadata(MediaMetadataRetriever.METADATA_KEY_HAS_AUDIO))
-        for ((i, at) in listOf(0.8, 2.6).withIndex()) {
+        for ((i, at) in listOf(0.8, 2.0, 2.6, 3.2, 3.8).withIndex()) {
             val frame = reader.getFrameAtTime((at * 1e6).toLong(), MediaMetadataRetriever.OPTION_CLOSEST)!!
             Log.i("Manello", "Film $name is ${frame.width} by ${frame.height}, $length s, ${file.length() / 1000} kB")
             assertEquals(plan.shape.width / plan.shape.height.toDouble(), frame.width / frame.height.toDouble(), 0.01)
             keep("film-$name-$i.png", frame)
-            // The hands are there, with their skin.
-            assertTrue("no picture", (0 until 200).map { frame.getPixel(frame.width * it / 200, frame.height * 8 / 10) }.toSet().size > 20)
+            // The keys, and the skin of the hands on and below them.
+            val low = (0 until 100).flatMap { x -> (50 until 95).map { y -> frame.getPixel(frame.width * x / 100, frame.height * y / 100) } }
+            assertTrue("no picture", low.toSet().size > 100)
+            val skin = low.count { android.graphics.Color.red(it) > 150 && android.graphics.Color.red(it) - android.graphics.Color.blue(it) in 35..120 }
+            assertTrue("no hands: $skin", skin > 20)
         }
         reader.release()
         compose.runOnUiThread {
