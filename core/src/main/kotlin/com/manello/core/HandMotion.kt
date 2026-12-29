@@ -40,7 +40,7 @@ internal object Landing {
     const val BLACK_TOP = 12.0
 
     /** Nearest and furthest good spot from the front edge of the keys. */
-    fun near(f: Int, black: Boolean) = if (black) 62.0 else if (f == 0) 9.0 else 14.0
+    fun near(f: Int, black: Boolean) = if (black) (if (f == 0) 56.0 else 62.0) else if (f == 0) 9.0 else 14.0
     fun far(f: Int, black: Boolean, deep: Boolean) = if (black) 100.0 else if (f == 0) 40.0 else if (deep) 66.0 else 48.0
 
     /** With the thumb or little finger on a black key, the others move in between the black keys. */
@@ -87,8 +87,18 @@ internal object Landing {
         }
         for (f in 2..4) if (!pressed[f]) tips[f * 3] = maxOf(tips[f * 3], tips[f * 3 - 3] + BESIDE)
         for (f in 3 downTo 1) if (!pressed[f]) tips[f * 3] = minOf(tips[f * 3], tips[f * 3 + 3] - BESIDE)
+        for (f in 1..4) if (!pressed[f]) tips[f * 3 + 1] = soften(tips[f * 3 + 1], 114.0, 14.0)
         for (f in 0..4) poser.restrain(f, palm, tips, pressed[f])
     }
+
+    /**
+     * The keys end at the wood of the piano. A hand that has to go far in stops before it, and its long fingers
+     * curl up instead of reaching over the end.
+     */
+    fun stop(palmY: Double) = soften(palmY, HandPoser.DEEPEST, 14.0)
+
+    /** Up to [from] everything stays as it is. From there on it gets slower, and never passes [from] + [room]. */
+    private fun soften(y: Double, from: Double, room: Double) = if (y <= from) y else from + room * (1 - exp(-(y - from) / room))
 
     /** Closest two fingertips can be. */
     private const val BESIDE = 14.0
@@ -100,7 +110,7 @@ internal object Landing {
     fun roll(fingers: List<Int>) = if (fingers.isEmpty()) 0.0 else (fingers.average() - 2) * 0.045
 }
 
-internal fun HandPoser.Palm.moved(s: Shift) = HandPoser.Palm(x + s.out, y + s.deep, height + s.up, yaw, roll)
+internal fun HandPoser.Palm.moved(s: Shift) = HandPoser.Palm(x + s.out, Landing.stop(y + s.deep), height + s.up, yaw, roll)
 
 internal fun ease(u: Double): Double {
     val v = u.coerceIn(0.0, 1.0)
@@ -376,7 +386,7 @@ class HandMotion(notes: List<PlayedNote>, private val hand: Hand, size: HandSize
         val speed = (knotAt(time + 0.05).x - knotAt(time - 0.05).x) / 0.1
         val yaw = Landing.yaw(k.x, elbow) + k.turn + (speed * 0.00022).coerceIn(-0.09, 0.09)
         // The arm pushes into the keys as it goes down, and draws back as it rises.
-        return HandPoser.Palm(k.x, k.y + sunk * ArmWeight.FORWARD, height, yaw, k.roll)
+        return HandPoser.Palm(k.x, Landing.stop(k.y + sunk * ArmWeight.FORWARD), height, yaw, k.roll)
     }
 
     /** How far the hand is below its place, or above it when negative. */

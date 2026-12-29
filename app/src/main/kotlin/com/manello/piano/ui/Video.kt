@@ -93,6 +93,7 @@ fun VideoPanel(
     onMake: (VideoPlan) -> Unit, onClose: () -> Unit,
     /** Offers to remove the watermark. Null when that is done. */
     onShop: (() -> Unit)? = null,
+    onStage: (StageLook) -> Unit = {},
 ) {
     val end = song.analysis.song.duration
     var shape by rememberSaveable { mutableStateOf(VideoShape.TALL) }
@@ -136,6 +137,7 @@ fun VideoPanel(
                     }
                     item { SwitchLine("Hands", null, hasHands) { hasHands = it } }
                     item { SwitchLine("Sheet music", "On a strip above the falling notes", hasSheet) { hasSheet = it } }
+                    if (hasSheet) item { SheetChoices(LocalStageLook.current, onStage) }
                     item { SwitchLine("Title", song.title, hasTitle) { hasTitle = it } }
                     if (hasTitle && song.about.isNotEmpty()) item { SwitchLine(if (isFile) "File name" else "Composer", "${song.about}, below the title", hasAbout) { hasAbout = it } }
                     item {

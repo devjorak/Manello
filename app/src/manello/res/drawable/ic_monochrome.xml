@@ -1,9 +1,0 @@
-<?xml version="1.0" encoding="utf-8"?>
-<!-- The M of falling notes in one colour, for phones that tint their icons. -->
-<vector xmlns:android="http://schemas.android.com/apk/res/android" android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFF" android:pathData="M32.29,29.73h2.65a2.8,2.8 0,0 1,2.8 2.8v42.94a2.8,2.8 0,0 1,-2.8 2.8h-2.65a2.8,2.8 0,0 1,-2.8 -2.8v-42.94a2.8,2.8 0,0 1,2.8 -2.8z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M42.48,34.10h2.65a2.8,2.8 0,0 1,2.8 2.8v17.70a2.8,2.8 0,0 1,-2.8 2.8h-2.65a2.8,2.8 0,0 1,-2.8 -2.8v-17.70a2.8,2.8 0,0 1,2.8 -2.8z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M52.67,43.32h2.65a2.8,2.8 0,0 1,2.8 2.8v18.67a2.8,2.8 0,0 1,-2.8 2.8h-2.65a2.8,2.8 0,0 1,-2.8 -2.8v-18.67a2.8,2.8 0,0 1,2.8 -2.8z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M62.87,34.10h2.65a2.8,2.8 0,0 1,2.8 2.8v17.70a2.8,2.8 0,0 1,-2.8 2.8h-2.65a2.8,2.8 0,0 1,-2.8 -2.8v-17.70a2.8,2.8 0,0 1,2.8 -2.8z" />
-    <path android:fillColor="#FFFFFF" android:pathData="M73.06,29.73h2.65a2.8,2.8 0,0 1,2.8 2.8v42.94a2.8,2.8 0,0 1,-2.8 2.8h-2.65a2.8,2.8 0,0 1,-2.8 -2.8v-42.94a2.8,2.8 0,0 1,2.8 -2.8z" />
-</vector>

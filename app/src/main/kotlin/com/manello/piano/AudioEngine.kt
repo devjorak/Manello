@@ -10,7 +10,6 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.Process
 import android.util.Log
-import com.manello.core.PianoSound
 import com.manello.core.Player
 import com.manello.core.Sample
 import java.io.File
@@ -36,15 +35,7 @@ class AudioEngine(private val context: Context) {
     private var samples = emptyList<Sample>()
 
     /** One more of the same piano that nobody hears, to put into a video. */
-    fun silent(): Player? = if (player == null) null else Player(samples, RATE).also { it.sound = sound }
-
-    /** Which piano and room to hear. */
-    var sound = PianoSound.NATURAL
-        set(value) {
-            field = value
-            player?.sound = value
-            music?.sound = value
-        }
+    fun silent(): Player? = if (player == null) null else Player(samples, RATE, isPiano = true)
 
     /** Holds back the unpacking while a piece opens, because that needs the whole phone. */
     @Volatile var isWaiting = false
@@ -75,8 +66,8 @@ class AudioEngine(private val context: Context) {
             music?.use(samples)
             player?.use(samples)
             if (player == null) {
-                music = Player(samples, RATE).also { it.sound = sound }
-                player = Player(samples, RATE).also { it.sound = sound }
+                music = Player(samples, RATE, isPiano = true)
+                player = Player(samples, RATE, isPiano = true)
                 ready()
             }
         }

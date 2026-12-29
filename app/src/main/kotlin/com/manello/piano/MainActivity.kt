@@ -150,7 +150,7 @@ private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provid
             onFreePlay = model::freePlay,
             onOpen = model::open,
             onDelete = model::remove,
-            onAbout = { model.say("About ${BuildConfig.APP_NAME}", (if (BuildConfig.ABOUT.isEmpty()) "" else BuildConfig.ABOUT + "\n\n") + context.assets.open("credits.txt").bufferedReader().use { it.readText() } + "\n" + model.pictures.credits() + "\n\n" + model.songs.credits()) },
+            onAbout = { model.say("About ${BuildConfig.APP_NAME}", NAME + "\n\n" + context.assets.open("credits.txt").bufferedReader().use { it.readText() } + "\n" + model.pictures.credits() + "\n\n" + model.songs.credits()) },
             onLook = { isLooking = true },
             onConnect = { isConnecting = true }, piano = model.piano, onShop = shopOffer,
             hero = model.pictures.behind(model.picture, "Manello").takeIf { model.picture != Pictures.AUTO } ?: "candles",
@@ -190,7 +190,7 @@ private fun App(model: AppModel) = CompositionLocalProvider(LocalPictures provid
                 onConnect = { isConnecting = true },
                 onWide = if (isPhone) ({ isWide = !isWide }) else null,
                 picture = model.behind(screen.song), pictureStrength = model.pictureStrength,
-                studio = studio, onShop = if (model.shop.isClean) null else onShop,
+                studio = studio, onShop = if (model.shop.isClean) null else onShop, onStage = model.look::changeStage,
             )
         }
     }
@@ -265,3 +265,6 @@ private fun KeepScreenOn() {
         onDispose { window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON) }
     }
 }
+
+private const val NAME = "Himanade is made of three words: himig, Filipino for melody. Mano, Italian for hand. Kanade, from the Japanese word for playing music. " +
+    "Together: hands that play a melody. Its icon joins them too: the sun of the Philippines rises over a piano, and two black keys that end like the letters of old Rome become an H with a wave as from a Japanese brush."

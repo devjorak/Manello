@@ -1,6 +1,6 @@
-# Manello
+# Himanade
 
-An Android piano app. Open a MIDI file or sheet music, and Manello shows falling notes, the score, and two hands on the keys with the finger to use for every note. If two hands can't play the piece, it says so and shows where.
+An Android piano app. Open a MIDI file or sheet music, and Himanade shows falling notes, the score, and two hands on the keys with the finger to use for every note. If two hands can't play the piece, it says so and shows where.
 
 ## Run it
 
@@ -15,11 +15,17 @@ It can't read notes from a PDF or a photo.
 
 MIDI files that were played by hand get a clean score: the app finds the bars, the key and simple note lengths. What you hear stays exactly what is in the file, with its timing, loudness and pedal.
 
-322 classical pieces come with the app, listed in `tools/songs/catalog.tsv`: the ballades, nocturnes and most études and preludes of Chopin, 13 numbers of The Nutcracker, sonatas, waltzes and ragtime, and the hardest of Liszt in their original versions. Another 26 are written out in `Demos.kt` and `Tunes.kt`: tunes in the public domain, and pop pieces made for Manello.
+322 classical pieces come with the app, listed in `tools/songs/catalog.tsv`: the ballades, nocturnes and most études and preludes of Chopin, 13 numbers of The Nutcracker, sonatas, waltzes and ragtime, and the hardest of Liszt in their original versions. Another 26 are written out in `Demos.kt` and `Tunes.kt`: tunes in the public domain, and pop pieces made for this app.
 
 Every piece also comes as "Easier" and "Easy", worked out by `Simplifier.kt`. Touch a falling note to give it another finger. The app checks that a hand can really do it and fits the other fingers around it.
 
 The score is engraved like a printed one: ties and slurs, beams, voices, cue-sized grace notes, tuplets, trills, dynamics, hairpins, octave lines and pedal signs. `Engraver.kt` lays it out. The pieces of the app carry all of this from their scores, and `Ornaments.kt` plays their trills, turns and staccato dots. Your own MIDI files are never changed that way.
+
+## Two kinds of sheet
+
+"White paper" looks like print. "Animated" lies over the picture: lights jump from note to note in arcs (`Dance.kt`), played notes keep the colour of their tiles, and the names of the chords (`Chords.kt`) fly off as they sound. Both work beside the falling notes, on a page of their own that zooms with two fingers, and in videos.
+
+The piano is the Steinway Model D that MuseScore plays, clean, in a small room.
 
 ## Pieces as they are written
 
@@ -46,11 +52,10 @@ In "Play the piano", tap "Write sheet music" and play on the screen or on a conn
 
 ## Hands, picture and music
 
-The button with the brush opens five pages:
+The button with the brush opens four pages:
 
 - Hands: nine kinds, from slim pianist hands to anime, cartoon, cat, robot, skeleton and ghoul hands, in many colours and with finishes such as glass, neon and galaxy. All of them share one skeleton, so they all play with the same fingers.
-- Notes: six kinds of falling notes, from ornate baroque glass to neon, in seven pairs of colours and with effects such as star dust, sparks and petals.
-- Piano: the Steinway Model D that MuseScore plays, clean by default, or in five rooms and characters from a concert hall to soft felt.
+- Notes: six kinds of falling notes, from ornate baroque glass to neon, in 22 pairs of colours or any two that the user mixes, and with effects such as star dust, sparks and petals.
 - Picture: "Match the piece" shows the composer. Users can also pick their own photo. Picked inside a piece, or with the button on its card in "Your music", a picture is for that piece only, and also its card. Picked on the first screen, it is for all pieces without one of their own.
 - Music: a piece from the app or the user's own song, cut to the part they like. It plays on the first screen and in free play, and in pieces too if they want.
 
@@ -64,7 +69,7 @@ The app writes its name on the picture of a piece and into videos until the user
 
 ## The name
 
-`brands` in `app/build.gradle.kts` holds the names of the app. `./gradlew :app:assembleTrial` builds Manello, and `-Pbrand=himanade` builds Himanade, with its own app id, icon (`app/src/himanade/res`) and watermark.
+Himanade joins himig (Filipino, melody), mano (Italian, hand) and kanade (from the Japanese word for playing music). The icon shows all three on a piano. `appName` in `app/build.gradle.kts` holds the name. The code still carries the first working name, Manello, in its package names, which no user sees.
 
 ## How it decides
 
@@ -99,7 +104,7 @@ The comfort weights in `Hands.kt` were learned from about 6,800 finger numbers t
 
 To sign from the command line instead, put a `keystore.properties` file in this folder with `storeFile`, `storePassword`, `keyAlias` and `keyPassword`, then run `./gradlew :app:bundleRelease`. Git ignores that file.
 
-The app id is `com.manello.piano`. It can't be changed after the first upload.
+The app id is `com.himanade.piano`. It can't be changed after the first upload.
 
 Play asks for a privacy policy link. [PRIVACY.md](PRIVACY.md) is written for that.
 

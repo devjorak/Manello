@@ -19,7 +19,6 @@ import com.manello.core.Engraver
 import com.manello.core.Follower
 import com.manello.core.Hand
 import com.manello.core.HandLook
-import com.manello.core.PianoSound
 import com.manello.core.keySpans
 import com.manello.core.HandPose
 import com.manello.core.HandSize
@@ -70,7 +69,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     private val library = Library(app)
     val pictures = Pictures(app)
     val songs = Songs(app.assets, pictures)
-    private val audio = AudioEngine(app).also { it.sound = library.sound }
+    private val audio = AudioEngine(app)
     /** The open song as the file has it. [parts] are the tracks to play. */
     private class Source(val id: String, val song: Song, val parts: Set<Int>)
 
@@ -394,8 +393,9 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         val notes = analysis.fingering.notes
         val song = analysis.song
         val sheet = async { Engraver.engrave(song, notes) }
+        val plain = if (library.stage.hasFingers) null else async { Engraver.engrave(song, notes, hasFingers = false) }
         val stage = StageScene(notes, song.duration, analysis.handSize, own, { (song.measures.getOrNull(song.measureAt(it.start) - 1)?.fifths ?: 0) < 0 }, song.keySpans())
-        LoadedSong(title, analysis, sheet.await(), stage, about, others, own)
+        LoadedSong(title, analysis, sheet.await(), stage, about, others, own, plain?.await())
     }
 
     override var isCounting by mutableStateOf(false)
@@ -600,31 +600,6 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         override fun changeStage(value: StageLook) {
             stage = value
             library.stage = value
-        }
-
-        override var sound by mutableStateOf(library.sound)
-            private set
-        private var sample: Job? = null
-
-        override fun changeSound(value: PianoSound) {
-            sound = value
-            library.sound = value
-            audio.sound = value
-            // A few notes, to hear the difference.
-            sample?.cancel()
-            if (audio.player?.isPlaying != false) return
-            sample = viewModelScope.launch {
-                val chord = listOf(48 to 58, 55 to 50, 64 to 62, 67 to 54, 72 to 78, 76 to 70)
-                try {
-                    for ((pitch, velocity) in chord) {
-                        audio.player?.press(pitch, velocity)
-                        delay(150)
-                    }
-                    delay(1500)
-                } finally {
-                    for ((pitch, _) in chord) audio.player?.lift(pitch)
-                }
-            }
         }
 
         override val picture get() = chosenFor(subject?.first)

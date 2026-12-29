@@ -14,7 +14,6 @@ import com.manello.core.Plan
 import com.manello.core.Reading
 import com.manello.core.SongFormatException
 import com.manello.piano.ui.PianoLink
-import com.manello.core.PianoSound
 import com.manello.piano.ui.StageLook
 import org.json.JSONArray
 import org.json.JSONObject
@@ -88,9 +87,6 @@ class Library(private val context: Context) {
     var pianoLink: PianoLink
         get() = PianoLink(settings.getBoolean("pianoSounds", true), settings.getBoolean("pianoPlays", false), settings.getBoolean("pedalTurned", false))
         set(value) = settings.edit().putBoolean("pianoSounds", value.isHeard).putBoolean("pianoPlays", value.plays).putBoolean("pedalTurned", value.isPedalTurned).apply()
-    var sound: PianoSound
-        get() = PianoSound.entries.firstOrNull { it.name == settings.getString("piano", null) } ?: PianoSound.NATURAL
-        set(value) = settings.edit().putString("piano", value.name).apply()
 
     var pianoVolume: Float
         get() = settings.getFloat("pianoVolume", 1f)

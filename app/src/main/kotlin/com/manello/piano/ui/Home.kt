@@ -189,7 +189,7 @@ private fun Hero(picture: String?, height: Dp, top: Dp, side: Dp, onOpenFile: ()
         }
         Column(Modifier.align(Alignment.BottomStart).fillMaxWidth().padding(horizontal = side)) {
             Text(BuildConfig.APP_NAME, style = MaterialTheme.typography.displayMedium, color = Palette.Ivory)
-            Text(BuildConfig.LINE, Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyLarge, color = Palette.Ivory.copy(alpha = 0.85f))
+            Text("Himig, mano, kanade. Hands that play a melody.", Modifier.padding(top = 2.dp), style = MaterialTheme.typography.bodyLarge, color = Palette.Ivory.copy(alpha = 0.85f))
             Row(Modifier.fillMaxWidth().padding(top = 18.dp, bottom = 6.dp), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
                 Action("Play the piano", "With both hands", Icons.Keys, Palette.Gold, Palette.Ink, Modifier.weight(1f), onFreePlay)
                 Action("Open a file", "MIDI or MusicXML", Icons.Open, Palette.Raised, Palette.Ivory, Modifier.weight(1f), onOpenFile)

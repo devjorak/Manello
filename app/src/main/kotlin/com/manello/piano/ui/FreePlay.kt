@@ -147,14 +147,15 @@ fun FreePlayScreen(
                 }
                 if (writing.isOn) {
                     val sheet = writing.sheet
+                    val isPaper = LocalStageLook.current.sheet == SheetStyle.PAPER
                     Box(Modifier.fillMaxWidth().height(sheetHeight)) {
                         SheetLine(
                             sheet.score, sheet.written.notes, sheet.written.song.tempo,
                             { (play.time - sheet.began).coerceIn(0.0, sheet.written.song.duration) }, musicFont, {}, Modifier.fillMaxSize(), playhead = 0.72f,
                         )
                         if (!writing.hasNotes) Text(
-                            "Play, and your notes appear here", Modifier.align(Alignment.Center).background(Palette.Paper).padding(horizontal = 16.dp, vertical = 6.dp),
-                            color = Palette.Ink, style = MaterialTheme.typography.titleSmall,
+                            "Play, and your notes appear here", Modifier.align(Alignment.Center).background(if (isPaper) Palette.Paper else Palette.Night, CircleShape).padding(horizontal = 16.dp, vertical = 6.dp),
+                            color = if (isPaper) Palette.Ink else Palette.Ivory, style = MaterialTheme.typography.titleSmall,
                         )
                     }
                     if (!short) WritingControls(writing, Modifier.fillMaxWidth().background(Palette.Panel.copy(alpha = 0.92f)), { finishing = true })

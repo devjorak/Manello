@@ -31,43 +31,41 @@ import kotlin.math.hypot
 import kotlin.math.pow
 import kotlin.math.sin
 
-/** The colours of both hands: for the falling notes, and darker ones to read on paper. */
-enum class NoteColours(val title: String, val left: Color, val right: Color, val leftInk: Color, val rightInk: Color) {
-    STARLIGHT("Violet and ice", Color(0xFF8B7BFF), Color(0xFF8FD6FF), Color(0xFF5A3FD0), Color(0xFF0B71A6)),
-    CLASSIC("Blue and green", Color(0xFF63B4FF), Color(0xFF86E65A), Color(0xFF1D64C8), Color(0xFF2C7F12)),
-    MINT("Gold and mint", Color(0xFFF4B44E), Color(0xFF52D6AA), Color(0xFFB36A00), Color(0xFF0B8A62)),
-    ICE("Fire and ice", Color(0xFFFF8A4C), Color(0xFF55D3FF), Color(0xFFC24A08), Color(0xFF0B76A8)),
-    ROSE("Violet and rose", Color(0xFFB195FF), Color(0xFFFF8FB8), Color(0xFF6B45CF), Color(0xFFC02A68)),
-    CANDY("Lemon and aqua", Color(0xFFFFE066), Color(0xFF5CE8E0), Color(0xFF8E6E00), Color(0xFF0B7F7A)),
-    MOON("Silver and gold", Color(0xFFC8D2EA), Color(0xFFF2D08A), Color(0xFF55627F), Color(0xFF956300));
-
-    fun of(hand: Hand?) = when (hand) {
-        Hand.RIGHT -> right
-        Hand.LEFT -> left
-        null -> Palette.Trouble
-    }
-
-    fun ink(hand: Hand?) = when (hand) {
-        Hand.RIGHT -> rightInk
-        Hand.LEFT -> leftInk
-        null -> Palette.Trouble
-    }
-}
-
 /** What happens where a note strikes its key. */
 enum class Effect(val title: String) { STARDUST("Stardust"), FLARE("Flare"), SPARKS("Sparks"), PETALS("Petals"), RIPPLES("Ripples"), CALM("Calm") }
 
+/** How sheet music looks. */
+enum class SheetStyle(val title: String) { PAPER("White paper"), LIGHT("Animated") }
+
 /** How the notes look on the stage and on the sheet. */
-data class StageLook(val colours: NoteColours = NoteColours.STARLIGHT, val effect: Effect = Effect.STARDUST, val tile: TileStyle = TileStyle.BAROQUE) {
-    fun code() = "${colours.name},${effect.name},${tile.name}"
+data class StageLook(
+    val colours: NoteColours = NoteColours.STARLIGHT, val effect: Effect = Effect.STARDUST, val tile: TileStyle = TileStyle.BAROQUE,
+    val sheet: SheetStyle = SheetStyle.LIGHT,
+    /** The animated sheet names the chords. */
+    val hasChords: Boolean = true,
+    /** How large notes are when only the sheet shows. */
+    val zoom: Float = 1f,
+    /** The colours that the user mixed, also while others are in use. */
+    val own: NoteColours? = null,
+    /** The sheet shows which finger plays each note. */
+    val hasFingers: Boolean = false,
+) {
+    fun code() = listOf(colours.id, effect.name, tile.name, sheet.name, hasChords, zoom, own?.id ?: "", hasFingers).joinToString(",")
 
     companion object {
+        val ZOOM = 0.7f..2.5f
+
         fun of(code: String?): StageLook {
             val parts = code.orEmpty().split(',')
             return StageLook(
-                NoteColours.entries.firstOrNull { it.name == parts[0] } ?: NoteColours.STARLIGHT,
+                NoteColours.of(parts[0]) ?: NoteColours.STARLIGHT,
                 Effect.entries.firstOrNull { it.name == parts.getOrNull(1) } ?: Effect.STARDUST,
                 TileStyle.entries.firstOrNull { it.name == parts.getOrNull(2) } ?: TileStyle.BAROQUE,
+                SheetStyle.entries.firstOrNull { it.name == parts.getOrNull(3) } ?: SheetStyle.LIGHT,
+                parts.getOrNull(4) != "false",
+                parts.getOrNull(5)?.toFloatOrNull()?.coerceIn(ZOOM) ?: 1f,
+                NoteColours.of(parts.getOrNull(6)),
+                parts.getOrNull(7) == "true",
             )
         }
     }
@@ -127,7 +125,7 @@ private fun DrawScope.forEachStrike(scene: StageScene, trails: List<Trail>, time
         val age = (time - from).toFloat()
         if (age < 0) return
         val s = Strike(
-            ((Keyboard.x(pitch) - view.first) * scale).toFloat(), size.height, wide, look.colours.of(hand),
+            ((Keyboard.x(pitch) - view.first) * scale).toFloat(), size.height, wide, look.colours.of(hand, from),
             age, if (to == null) -1f else (time - to).toFloat(), 0.62f + 0.55f * velocity / 100f, pitch * 131 + (from * 100).toInt(), time,
         )
         if (s.x < -wide * 5 || s.x > size.width + wide * 5) return
@@ -380,7 +378,7 @@ internal fun DrawScope.drawStrikeLight(scene: StageScene, trails: List<Trail>, t
     val scale = size.width / view.second.toFloat()
     val wide = Keyboard.WHITE_WIDTH.toFloat() * scale
     fun fall(pitch: Int, hand: Hand?, from: Double, to: Double?, velocity: Int) {
-        val s = Strike(((Keyboard.x(pitch) - view.first) * scale).toFloat(), 0f, wide, look.colours.of(hand), (time - from).toFloat(), if (to == null) -1f else (time - to).toFloat(), 0.62f + 0.55f * velocity / 100f, 0, time)
+        val s = Strike(((Keyboard.x(pitch) - view.first) * scale).toFloat(), 0f, wide, look.colours.of(hand, from), (time - from).toFloat(), if (to == null) -1f else (time - to).toFloat(), 0.62f + 0.55f * velocity / 100f, 0, time)
         if (s.age < 0 || s.light < 0.03f) return
         val radius = minOf(wide * (1.6f + 1.6f * s.hit) * s.power, height)
         val at = Offset(s.x, 0f)
