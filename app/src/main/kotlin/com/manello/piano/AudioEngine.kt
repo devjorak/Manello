@@ -10,10 +10,17 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.os.Process
 import android.util.Log
+import com.manello.core.PianoSound
 import com.manello.core.Player
 import com.manello.core.Sample
-import java.lang.ref.SoftReference
+import java.io.File
+import java.io.IOException
+import java.io.RandomAccessFile
+import java.nio.ByteBuffer
+import java.nio.ByteOrder
+import java.nio.channels.FileChannel
 import java.util.concurrent.Callable
+import java.util.concurrent.ExecutionException
 import java.util.concurrent.Executors
 import kotlin.concurrent.thread
 
@@ -29,7 +36,15 @@ class AudioEngine(private val context: Context) {
     private var samples = emptyList<Sample>()
 
     /** One more of the same piano that nobody hears, to put into a video. */
-    fun silent(): Player? = if (player == null) null else Player(samples, RATE)
+    fun silent(): Player? = if (player == null) null else Player(samples, RATE).also { it.sound = sound }
+
+    /** Which piano and room to hear. */
+    var sound = PianoSound.CONCERT
+        set(value) {
+            field = value
+            player?.sound = value
+            music?.sound = value
+        }
 
     @Volatile private var running = false
     private var worker: Thread? = null
@@ -41,29 +56,108 @@ class AudioEngine(private val context: Context) {
     @Volatile private var track: AudioTrack? = null
     private val stamp = AudioTimestamp()
 
-    /** Loads the piano. Slow, so call it off the main thread. Leaves no piano if [cancelled]. */
+    /**
+     * Loads the piano. Slow, so call it off the main thread. Leaves no piano if [cancelled].
+     *
+     * The first time, all recordings are unpacked into one file. From then on the phone reads from it what it needs,
+     * so the big piano takes next to no memory and is there at once.
+     */
     fun load(cancelled: () -> Boolean) {
         if (player != null) return
-        unpacked.get()?.let { return use(it) }
         val began = System.nanoTime()
-        val names = context.assets.list(FOLDER).orEmpty().filter { it.endsWith(".mp3") }
+        val file = File(context.cacheDir, "$PIANO.pcm")
+        val samples = open(file) ?: try {
+            unpack(file, cancelled)
+            open(file)
+        } catch (e: IOException) {
+            Log.w("Manello", "No room to unpack the piano", e)
+            null
+        } ?: if (cancelled()) return else small(cancelled)
+        if (cancelled()) return
+        this.samples = samples
+        music = Player(samples, RATE).also { it.sound = sound }
+        player = Player(samples, RATE).also { it.sound = sound }
+        Log.i("Manello", "Loaded ${samples.size} sounds in ${(System.nanoTime() - began) / 1_000_000} ms")
+        // Brings the file into memory as far as there is room, so that no note has to wait for it.
+        thread(name = "piano pages", isDaemon = true, priority = Thread.MIN_PRIORITY) { runCatching { mapped?.load() } }
+    }
+
+    private var mapped: java.nio.MappedByteBuffer? = null
+
+    private fun open(file: File): List<Sample>? {
+        if (!file.exists()) return null
+        try {
+            val all = RandomAccessFile(file, "r").use { it.channel.map(FileChannel.MapMode.READ_ONLY, 0, it.length()) }
+            all.order(ByteOrder.nativeOrder())
+            val samples = List(all.getInt(0)) { i ->
+                val at = 4 + i * 20
+                val from = all.getInt(at + 12)
+                val part = all.duplicate()
+                part.position(from).limit(from + all.getInt(at + 16))
+                Sample(all.getInt(at), all.getInt(at + 8), part.slice().order(ByteOrder.nativeOrder()).asShortBuffer(), 2, all.getInt(at + 4))
+            }
+            if (samples.isNotEmpty()) {
+                mapped = all
+                return samples
+            }
+        } catch (e: IOException) {
+            Log.w("Manello", "The unpacked piano can't be read", e)
+        } catch (e: RuntimeException) {
+            Log.w("Manello", "The unpacked piano is damaged", e)
+        }
+        file.delete()
+        return null
+    }
+
+    private fun names() = context.assets.list(FOLDER).orEmpty().filter { it.endsWith(".ogg") }
+
+    /** Every recording one after the other in one file, with a list of them in front. */
+    private fun unpack(file: File, cancelled: () -> Boolean) {
+        val names = names()
+        val part = File(file.path + ".part")
+        file.parentFile?.listFiles { f -> f.name.endsWith(".pcm") || f.name.endsWith(".pcm.part") }?.forEach { it.delete() }
+        var end = 4 + names.size * 20
+        val list = ByteBuffer.allocate(end).order(ByteOrder.nativeOrder()).putInt(names.size)
         val pool = Executors.newFixedThreadPool(4)
         try {
-            val samples = names.map { name -> pool.submit(Callable { if (cancelled()) null else decode(name) }) }.mapNotNull { it.get() }
-            if (cancelled()) return
-            if (samples.size == names.size) unpacked = SoftReference(samples)
-            use(samples)
-            Log.i("Manello", "Loaded ${samples.size} of ${names.size} sounds in ${(System.nanoTime() - began) / 1_000_000} ms")
+            RandomAccessFile(part, "rw").use { out ->
+                names.map { name ->
+                    pool.submit(
+                        Callable {
+                            if (cancelled()) return@Callable
+                            val s = decode(name) ?: throw IOException("Can't unpack $name")
+                            val bytes = ByteBuffer.allocate(s.data.capacity() * 2).order(ByteOrder.nativeOrder())
+                            bytes.asShortBuffer().put(s.data.duplicate())
+                            synchronized(out) {
+                                out.seek(end.toLong())
+                                out.write(bytes.array())
+                                list.putInt(s.pitch).putInt(s.layer).putInt(s.rate).putInt(end).putInt(bytes.capacity())
+                                end += bytes.capacity()
+                            }
+                        },
+                    )
+                }.forEach {
+                    try {
+                        it.get()
+                    } catch (e: ExecutionException) {
+                        throw IOException(e.cause)
+                    }
+                }
+                if (cancelled()) return
+                out.seek(0)
+                out.write(list.array())
+                out.fd.sync()
+            }
+            if (!part.renameTo(file)) throw IOException("Can't keep the piano")
         } finally {
-            pool.shutdown()
+            pool.shutdownNow()
+            part.delete()
         }
     }
 
-    private fun use(samples: List<Sample>) {
-        this.samples = samples
-        music = Player(samples, RATE)
-        player = Player(samples, RATE)
-    }
+    /** For a phone without room: every other key, in one strength, in memory. */
+    private fun small(cancelled: () -> Boolean): List<Sample> =
+        names().filter { it.endsWith("-3.ogg") }.filterIndexed { i, _ -> i % 2 == 0 }.mapNotNull { if (cancelled()) null else decode(it) }
 
     fun start() {
         if (running) return
@@ -90,18 +184,18 @@ class AudioEngine(private val context: Context) {
     private fun stream() {
         Process.setThreadPriority(Process.THREAD_PRIORITY_AUDIO)
         val format = AudioFormat.Builder().setSampleRate(RATE).setEncoding(AudioFormat.ENCODING_PCM_FLOAT)
-            .setChannelMask(AudioFormat.CHANNEL_OUT_MONO).build()
-        val smallest = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_MONO, AudioFormat.ENCODING_PCM_FLOAT)
+            .setChannelMask(AudioFormat.CHANNEL_OUT_STEREO).build()
+        val smallest = AudioTrack.getMinBufferSize(RATE, AudioFormat.CHANNEL_OUT_STEREO, AudioFormat.ENCODING_PCM_FLOAT)
         val out = AudioTrack.Builder()
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(AudioAttributes.USAGE_MEDIA).setContentType(AudioAttributes.CONTENT_TYPE_MUSIC).build(),
             )
             .setAudioFormat(format)
-            .setBufferSizeInBytes(maxOf(smallest, BLOCK * 4 * 4))
+            .setBufferSizeInBytes(maxOf(smallest, BLOCK * 2 * 4 * 4))
             .setPerformanceMode(AudioTrack.PERFORMANCE_MODE_LOW_LATENCY)
             .build()
-        val block = FloatArray(BLOCK)
-        val quiet = FloatArray(BLOCK)
+        val block = FloatArray(BLOCK * 2)
+        val quiet = FloatArray(BLOCK * 2)
         var written = 0L
         marks.clear()
         track = out
@@ -120,7 +214,7 @@ class AudioEngine(private val context: Context) {
                         for (i in block.indices) block[i] = (block[i] + quiet[i]).coerceIn(-1f, 1f)
                     }
                 }
-                if (out.write(block, 0, BLOCK, AudioTrack.WRITE_BLOCKING) < 0) break
+                if (out.write(block, 0, block.size, AudioTrack.WRITE_BLOCKING) < 0) break
                 written += BLOCK
             }
         } finally {
@@ -143,7 +237,7 @@ class AudioEngine(private val context: Context) {
         return mark.position + (frame - mark.frame).coerceAtMost(BLOCK.toLong()) * mark.advancing
     }
 
-    /** Unpacks a sample to mono and keeps the first seconds, where the sound is. */
+    /** Unpacks a recording. "60-4.ogg" is middle C, struck hard. */
     private fun decode(name: String): Sample? {
         val extractor = MediaExtractor()
         var codec: MediaCodec? = null
@@ -155,14 +249,13 @@ class AudioEngine(private val context: Context) {
             codec = decoder
             decoder.configure(format, null, null, 0)
             decoder.start()
-            var data = ShortArray(0)
+            var data = ShortArray(format.getInteger(MediaFormat.KEY_SAMPLE_RATE) * 2 * 6)
             var size = 0
-            var limit = Int.MAX_VALUE
             val info = MediaCodec.BufferInfo()
             var fed = false
             val giveUp = System.nanoTime() + PATIENCE
-            while (size < limit) {
-                if (System.nanoTime() > giveUp) throw java.io.IOException("The decoder stopped answering")
+            while (true) {
+                if (System.nanoTime() > giveUp) throw IOException("The decoder stopped answering")
                 if (!fed) {
                     val i = decoder.dequeueInputBuffer(5_000)
                     if (i >= 0) {
@@ -179,28 +272,20 @@ class AudioEngine(private val context: Context) {
                 val o = decoder.dequeueOutputBuffer(info, 5_000)
                 if (o == MediaCodec.INFO_OUTPUT_FORMAT_CHANGED) format = decoder.outputFormat
                 if (o < 0) continue
-                val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
-                val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-                limit = rate * SECONDS
-                if (data.isEmpty()) data = ShortArray(limit)
-                val pcm = decoder.getOutputBuffer(o)!!.order(java.nio.ByteOrder.nativeOrder()).asShortBuffer()
-                for (k in 0 until info.size / 2 / channels) {
-                    if (size >= limit) break
-                    var sum = 0
-                    for (c in 0 until channels) sum += pcm.get()
-                    data[size++] = (sum / channels).toShort()
-                }
+                val pcm = decoder.getOutputBuffer(o)!!
+                pcm.position(info.offset).limit(info.offset + info.size)
+                val shorts = pcm.order(ByteOrder.nativeOrder()).asShortBuffer()
+                val n = shorts.remaining()
+                if (size + n > data.size) data = data.copyOf(maxOf(size + n, data.size * 2))
+                shorts.get(data, size, n)
+                size += n
                 decoder.releaseOutputBuffer(o, false)
                 if (info.flags and MediaCodec.BUFFER_FLAG_END_OF_STREAM != 0) break
             }
             if (size == 0) return null
-            val rate = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
-            // Encoders pad the start with silence, which would sound like lag.
-            val first = (0 until size).firstOrNull { Math.abs(data[it].toInt()) > 60 }?.let { maxOf(0, it - rate / 500) } ?: 0
-            val kept = data.copyOfRange(first, size)
-            val fade = minOf(kept.size, rate)
-            for (k in 0 until fade) kept[kept.size - 1 - k] = (kept[kept.size - 1 - k] * (k / fade.toFloat())).toInt().toShort()
-            return Sample(pitchOf(name), rate, kept)
+            val channels = format.getInteger(MediaFormat.KEY_CHANNEL_COUNT)
+            val (pitch, layer) = name.removeSuffix(".ogg").split('-').map { it.toInt() }
+            return Sample(pitch, format.getInteger(MediaFormat.KEY_SAMPLE_RATE), java.nio.ShortBuffer.wrap(data.copyOf(size)), channels, layer)
         } catch (e: Exception) {
             Log.w("Manello", "Could not load $name", e)
             return null
@@ -210,21 +295,13 @@ class AudioEngine(private val context: Context) {
         }
     }
 
-    /** "Ds4.mp3" is D sharp 4. */
-    private fun pitchOf(name: String): Int {
-        val key = name.removeSuffix(".mp3")
-        val step = intArrayOf(9, 11, 0, 2, 4, 5, 7)[key[0] - 'A']
-        return (key.last().digitToInt() + 1) * 12 + step + if (key[1] == 's') 1 else 0
-    }
-
     companion object {
-        /** The piano of last time, so that coming back to the app is quick. Goes when the phone needs the memory. */
-        @Volatile private var unpacked = SoftReference<List<Sample>>(null)
-
         const val RATE = 44_100
         private const val BLOCK = 256
-        private const val SECONDS = 9
         private const val PATIENCE = 20_000_000_000L
         private const val FOLDER = "piano"
+
+        /** Changes with the recordings, so that a new piano is unpacked again. */
+        private const val PIANO = "steinway-b-1"
     }
 }

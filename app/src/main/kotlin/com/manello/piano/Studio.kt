@@ -27,7 +27,7 @@ import java.io.IOException
 import java.util.concurrent.Executors
 
 /** A title as a file name that every system takes. */
-fun plainName(title: String) = title.map { if (it.isLetterOrDigit() || it in " -_") it else '_' }.joinToString("").trim().take(60).ifEmpty { "Song" }
+fun plainName(title: String) = title.map { if (it.isLetterOrDigit() || it in " -_") it else '_' }.joinToString("").trim().take(60).ifEmpty { "Music" }
 
 /** Runs one [VideoMaker] at a time and puts its film where the user finds it. */
 class Studio(private val context: Context, private val scope: CoroutineScope, private val audio: AudioEngine, private val onShare: (Uri) -> Unit) {

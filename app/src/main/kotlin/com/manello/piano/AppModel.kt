@@ -19,6 +19,7 @@ import com.manello.core.Engraver
 import com.manello.core.Follower
 import com.manello.core.Hand
 import com.manello.core.HandLook
+import com.manello.core.PianoSound
 import com.manello.core.keySpans
 import com.manello.core.HandPose
 import com.manello.core.HandSize
@@ -48,6 +49,7 @@ import com.manello.piano.ui.Transport
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -66,7 +68,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     private val library = Library(app)
     val pictures = Pictures(app)
     val songs = Songs(app.assets, pictures)
-    private val audio = AudioEngine(app)
+    private val audio = AudioEngine(app).also { it.sound = library.sound }
     /** The open song as the file has it. [parts] are the tracks to play. */
     private class Source(val id: String, val song: Song, val parts: Set<Int>)
 
@@ -144,7 +146,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         if (wanted == isPianoPlaying) return
         val player = audio.player ?: return
         isPianoPlaying = wanted
-        player.playOn(if (wanted) midi::send else null)
+        player.playOn(if (wanted) midi::send else null, if (wanted) midi::tread else null)
     }
 
     private var isPianoPlaying = false
@@ -452,6 +454,11 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         val picked = source.song.withTracks(source.parts)
         if (picked.notes.isEmpty()) throw SongFormatException("The parts you picked have no notes.")
         screen = Screen.Working(source.song.title)
+        // Every piece begins at its original tempo, whatever the one before was practised at.
+        if (current?.id != id) {
+            isBuildingUp = false
+            changeSpeed(1.0)
+        }
         current = source
         val size = library.handSize
         val chosen = library.level(id)
@@ -583,6 +590,31 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
             library.stage = value
         }
 
+        override var sound by mutableStateOf(library.sound)
+            private set
+        private var sample: Job? = null
+
+        override fun changeSound(value: PianoSound) {
+            sound = value
+            library.sound = value
+            audio.sound = value
+            // A few notes, to hear the difference.
+            sample?.cancel()
+            if (audio.player?.isPlaying != false) return
+            sample = viewModelScope.launch {
+                val chord = listOf(48 to 58, 55 to 50, 64 to 62, 67 to 54, 72 to 78, 76 to 70)
+                try {
+                    for ((pitch, velocity) in chord) {
+                        audio.player?.press(pitch, velocity)
+                        delay(150)
+                    }
+                    delay(1500)
+                } finally {
+                    for ((pitch, _) in chord) audio.player?.lift(pitch)
+                }
+            }
+        }
+
         override val picture get() = this@AppModel.picture
         override val pictureStrength get() = this@AppModel.pictureStrength
         override fun choosePicture(id: String) = this@AppModel.choosePicture(id)
@@ -594,7 +626,7 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         override val music get() = this@AppModel.music.choice
         override val musicVolume get() = this@AppModel.music.volume
         override val musicName get() = this@AppModel.music.ownName
-        override val pieces = songs.sections.flatMap { it.second }.filter { it.id != "threehands" }
+        override val pieces = songs.sections.flatMap { it.rows }.filter { it.id != "threehands" }
         override fun chooseMusic(id: String) = this@AppModel.music.choose(id)
         override fun changeMusicVolume(value: Float) = this@AppModel.music.changeVolume(value)
         override fun pickMusic() {
@@ -699,7 +731,9 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         val p = audio.player ?: return
         if (!isPlaying || now < settleAt) return
         isPlaying = p.isPlaying
+        val before = time
         time = if (p.isPlaying) audio.audiblePosition() else p.position
+        loop?.let { if (isPlaying && time < before - (it.endInclusive - it.start) / 2) wentRound() }
     }
 
     /** Whether the picture can change without a touch on the screen. */
@@ -761,7 +795,10 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         wanted = f.wanted
         val again = loop
         val end = (screen as? Screen.Playing)?.song?.analysis?.song?.duration ?: return
-        if (again != null && f.time >= again.endInclusive - 0.04) seek(again.start)
+        if (again != null && f.time >= again.endInclusive - 0.04) {
+            seek(again.start)
+            wentRound()
+        }
         else if (f.isFinished && f.time >= end) {
             hush()
             if (isPlaying) finish(f)
@@ -879,8 +916,33 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
     }
 
     override fun changeLoop(range: ClosedFloatingPointRange<Double>?) {
+        if (range == null) isBuildingUp = false
         loop = range
         audio.player?.loop = range
+    }
+
+    override var isBuildingUp by mutableStateOf(false)
+        private set
+    private var ownLoop = false
+
+    override fun buildUp(on: Boolean) {
+        if (on == isBuildingUp) return
+        if (on) {
+            val end = (screen as? Screen.Playing)?.song?.analysis?.song?.duration ?: return
+            ownLoop = loop == null
+            if (ownLoop) changeLoop(0.0..end)
+            changeSpeed(BUILD_FROM)
+            isBuildingUp = true
+        } else {
+            isBuildingUp = false
+            if (ownLoop) changeLoop(null)
+            changeSpeed(1.0)
+        }
+    }
+
+    /** The music begins again. While the speed builds up, it is a little faster every time, up to the original tempo. */
+    private fun wentRound() {
+        if (isBuildingUp && speed < 1) changeSpeed(minOf(1.0, Math.round((speed + BUILD_STEP) * 100) / 100.0))
     }
 
     override fun mute(hands: Set<Hand>) {
@@ -915,6 +977,12 @@ class AppModel(app: Application) : AndroidViewModel(app), Transport {
         bluetooth.onHidden()
         midi.stop()
         audio.stop()
+    }
+
+    private companion object {
+        /** The first round of "Build up the speed", and how much every round adds. */
+        const val BUILD_FROM = 0.6
+        const val BUILD_STEP = 0.05
     }
 
     /** Stays last, because the sounds can be there at once and everything above has to be ready for them. */

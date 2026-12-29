@@ -52,6 +52,7 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.manello.core.HandLook
+import com.manello.core.PianoSound
 import com.manello.piano.BackgroundMusic
 import com.manello.piano.Pictures
 
@@ -62,6 +63,11 @@ interface LookChoices {
 
     val stage: StageLook get() = StageLook()
     fun changeStage(value: StageLook) = Unit
+
+    val sound: PianoSound get() = PianoSound.CONCERT
+
+    /** Changes the piano and lets it be heard. */
+    fun changeSound(value: PianoSound) = Unit
 
     val picture: String
     val pictureStrength: Float
@@ -90,7 +96,7 @@ interface LookChoices {
 }
 
 /** The parts of [LookPanel]. */
-enum class LookTab(val label: String) { HANDS("Hands"), NOTES("Notes"), PICTURE("Picture"), MUSIC("Music") }
+enum class LookTab(val label: String) { HANDS("Hands"), NOTES("Notes"), SOUND("Piano"), PICTURE("Picture"), MUSIC("Music") }
 
 @Composable
 fun LookPanel(choices: LookChoices, start: LookTab = LookTab.HANDS, onClose: () -> Unit) {
@@ -113,6 +119,10 @@ fun LookPanel(choices: LookChoices, start: LookTab = LookTab.HANDS, onClose: () 
                 when (tab) {
                     LookTab.HANDS -> WithPreview(choices, short) { HandChoices(choices.hands, choices::changeHands) }
                     LookTab.NOTES -> WithPreview(choices, short) { StageChoices(choices.stage, choices::changeStage) }
+                    LookTab.SOUND -> LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
+                        item { Title("Piano sound", "A real Steinway grand, recorded from soft to loud. Tap to hear it.") }
+                        items(PianoSound.entries, key = { it.name }) { s -> MusicLine(s.title, s.about, choices.sound == s) { choices.changeSound(s) } }
+                    }
                     LookTab.PICTURE -> LazyColumn(contentPadding = PaddingValues(bottom = 16.dp)) {
                         item { Title("Background picture", "Behind the music, on every screen.") }
                         item { PictureRow(choices) }
@@ -158,6 +168,10 @@ private fun StageChoices(look: StageLook, onChange: (StageLook) -> Unit) = Colum
             }
             Text(c.title, Modifier.padding(start = 10.dp), style = MaterialTheme.typography.bodyMedium, color = if (look.colours == c) Palette.Gold else Palette.Ivory)
         }
+    }
+    Label("Notes")
+    Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        for (t in TileStyle.entries) FilterChip(look.tile == t, { onChange(look.copy(tile = t)) }, { Text(t.title) })
     }
     Label("When a note strikes")
     Row(Modifier.horizontalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

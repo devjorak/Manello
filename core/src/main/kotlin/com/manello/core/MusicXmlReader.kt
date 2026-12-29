@@ -28,7 +28,7 @@ object MusicXmlReader {
         return String(b, if (utf16) Charsets.UTF_16 else Charsets.UTF_8)
     }
 
-    fun read(bytes: ByteArray, fallbackTitle: String, pace: Pace? = null): Song {
+    fun read(bytes: ByteArray, fallbackTitle: String, play: ((Song) -> Song)? = null): Song {
         val xml = if (isZip(bytes)) unzip(bytes) else bytes
         val root = try {
             val factory = DocumentBuilderFactory.newInstance()
@@ -48,7 +48,7 @@ object MusicXmlReader {
             else -> throw SongFormatException("This is not a sheet music file.")
         }
         val song = Reader(root, fallbackTitle).song()
-        return Ornaments.play(pace?.apply(song) ?: song)
+        return Ornaments.play(play?.invoke(song) ?: song)
     }
 
     private fun unzip(bytes: ByteArray): ByteArray {
@@ -135,6 +135,9 @@ object MusicXmlReader {
         private val bars = ArrayList<Bar>()
         private val tracks = ArrayList<Track>()
         private val twoStaves = HashSet<Int>()
+
+        /** Notes that say by themselves how hard they were struck. */
+        private var touched = 0
 
         fun song(): Song {
             val names = root.one("part-list")?.all("score-part").orEmpty().associateBy { it.getAttribute("id") }
@@ -343,8 +346,10 @@ object MusicXmlReader {
                             val staff = e.text("staff")?.toIntOrNull() ?: 1
                             val voice = (e.text("voice")?.toIntOrNull() ?: 1).coerceAtLeast(1)
                             if (!grace) notations(e, chordAt, staff, voice)
+                            // Per cent of a forte, which is a velocity of 90.
+                            val own = e.getAttribute("dynamics").toDoubleOrNull()?.let { Math.round(it * 0.9).toInt().coerceIn(1, 127) }
                             bar.notes += Printed(
-                                pitch, chordAt, beats, velocity, source, staff,
+                                pitch, chordAt, beats, own?.also { touched++ } ?: velocity, source, staff,
                                 "start" in ties, "stop" in ties, if (rolled) chordSize else 0, if (grace) graces else 0,
                                 Math.round(e.one("pitch")?.text("alter")?.toDoubleOrNull() ?: 0.0).toInt(), voice,
                                 if (grace) 0.0 else stroke(e), e.tremolo()?.getAttribute("type") in setOf("start", "stop"),
@@ -524,7 +529,7 @@ object MusicXmlReader {
                 notes += Note(p.pitch, from, maxOf(to, from + 0.03), p.velocity, p.source, start, maxOf(p.beats, 0.0), hand, p.alter, voice = p.voice)
                 if (p.tieStart) tied[key] = notes.size - 1
             }
-            return Song(title, notes.sortedWith(noteOrder), tracks, measures, tempo, marks = marks(order, measures))
+            return Song(title, notes.sortedWith(noteOrder), tracks, measures, tempo, marks = marks(order, measures), touch = if (touched * 2 > notes.size) Touch.PLAYED else Touch.STEPS)
         }
 
         /** The part of the time to the next chord that one note of a rolled chord may take. */
@@ -569,19 +574,20 @@ object MusicXmlReader {
 /** Opens any file the app understands. */
 object SongReader {
     /** Reads a song that comes with the app. Its notes are exactly what is printed, also in the MIDI files. */
-    fun readOwn(bytes: ByteArray, title: String, pace: String? = null): Song {
-        val freedom = pace?.let(Pace::read)
-        return if (MidiReader.looksLikeMidi(bytes)) MidiReader.read(bytes, title, freedom) else MusicXmlReader.read(bytes, title, freedom).withTitle(title)
+    fun readOwn(bytes: ByteArray, title: String, pace: String? = null, style: String? = null): Song {
+        val performance = Performance(style?.let(Performance.Style::read) ?: Performance.Style())
+        fun play(song: Song) = performance.play(pace?.let { Pace.read(it).apply(song) } ?: song)
+        return if (MidiReader.looksLikeMidi(bytes)) MidiReader.read(bytes, title, ::play) else MusicXmlReader.read(bytes, title, ::play).withTitle(title)
     }
 
-    /** What pace.tsv says about each song that comes with the app. */
+    /** What pace.tsv or style.tsv says about each song that comes with the app. */
     fun paces(text: String): Map<String, String> = text.lines().filter { '\t' in it }.associate { it.substringBefore('\t') to it.substringAfter('\t') }
 
     fun read(bytes: ByteArray, fileName: String): Song {
         val title = fileName.substringAfterLast('/').substringBeforeLast('.').replace('_', ' ').trim().ifEmpty { "Untitled" }
         return when {
             MidiReader.looksLikeMidi(bytes) -> MidiReader.read(bytes, title).let { Song(it.title, it.notes, it.tracks, it.measures, it.tempo, true, it.pedals) }
-            MusicXmlReader.looksLikeMusicXml(bytes) -> MusicXmlReader.read(bytes, title)
+            MusicXmlReader.looksLikeMusicXml(bytes) -> MusicXmlReader.read(bytes, title) { Performance().play(it) }
             bytes.size > 4 && String(bytes, 0, 4, Charsets.ISO_8859_1) == "%PDF" -> throw SongFormatException(
                 "Notes can't be read from a PDF yet. Export the piece as MusicXML or MIDI, for example from MuseScore, and open that.",
             )

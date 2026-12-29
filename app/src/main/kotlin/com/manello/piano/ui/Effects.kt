@@ -3,25 +3,37 @@ package com.manello.piano.ui
 import androidx.compose.runtime.staticCompositionLocalOf
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
+import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.ColorFilter
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.drawscope.rotate
 import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.manello.core.Hand
 import com.manello.core.Keyboard
 import kotlin.math.PI
 import kotlin.math.exp
+import kotlin.math.floor
+import kotlin.math.hypot
+import kotlin.math.pow
 import kotlin.math.sin
 
 /** The colours of both hands: for the falling notes, and darker ones to read on paper. */
 enum class NoteColours(val title: String, val left: Color, val right: Color, val leftInk: Color, val rightInk: Color) {
+    STARLIGHT("Violet and ice", Color(0xFF8B7BFF), Color(0xFF8FD6FF), Color(0xFF5A3FD0), Color(0xFF0B71A6)),
     CLASSIC("Blue and green", Color(0xFF63B4FF), Color(0xFF86E65A), Color(0xFF1D64C8), Color(0xFF2C7F12)),
     MINT("Gold and mint", Color(0xFFF4B44E), Color(0xFF52D6AA), Color(0xFFB36A00), Color(0xFF0B8A62)),
     ICE("Fire and ice", Color(0xFFFF8A4C), Color(0xFF55D3FF), Color(0xFFC24A08), Color(0xFF0B76A8)),
@@ -43,18 +55,19 @@ enum class NoteColours(val title: String, val left: Color, val right: Color, val
 }
 
 /** What happens where a note strikes its key. */
-enum class Effect(val title: String) { FLARE("Flare"), SPARKS("Sparks"), PETALS("Petals"), RIPPLES("Ripples"), CALM("Calm") }
+enum class Effect(val title: String) { STARDUST("Stardust"), FLARE("Flare"), SPARKS("Sparks"), PETALS("Petals"), RIPPLES("Ripples"), CALM("Calm") }
 
 /** How the notes look on the stage and on the sheet. */
-data class StageLook(val colours: NoteColours = NoteColours.CLASSIC, val effect: Effect = Effect.FLARE) {
-    fun code() = "${colours.name},${effect.name}"
+data class StageLook(val colours: NoteColours = NoteColours.STARLIGHT, val effect: Effect = Effect.STARDUST, val tile: TileStyle = TileStyle.BAROQUE) {
+    fun code() = "${colours.name},${effect.name},${tile.name}"
 
     companion object {
         fun of(code: String?): StageLook {
             val parts = code.orEmpty().split(',')
             return StageLook(
-                NoteColours.entries.firstOrNull { it.name == parts[0] } ?: NoteColours.CLASSIC,
-                Effect.entries.firstOrNull { it.name == parts.getOrNull(1) } ?: Effect.FLARE,
+                NoteColours.entries.firstOrNull { it.name == parts[0] } ?: NoteColours.STARLIGHT,
+                Effect.entries.firstOrNull { it.name == parts.getOrNull(1) } ?: Effect.STARDUST,
+                TileStyle.entries.firstOrNull { it.name == parts.getOrNull(2) } ?: TileStyle.BAROQUE,
             )
         }
     }
@@ -83,9 +96,30 @@ private class Strike(
 }
 
 /** How long the longest effect lasts after the key went down. */
-private const val LONGEST = 1.7f
+private const val LONGEST = 1.9f
+
+/** What rises behind the notes. */
+internal fun DrawScope.drawMist(scene: StageScene, trails: List<Trail>, time: Double, view: Pair<Double, Double>, look: StageLook) {
+    if (look.effect == Effect.STARDUST) forEachStrike(scene, trails, time, view, look) { mist(it) }
+}
 
 internal fun DrawScope.drawStrikes(scene: StageScene, trails: List<Trail>, time: Double, view: Pair<Double, Double>, look: StageLook) {
+    forEachStrike(scene, trails, time, view, look) { s ->
+        if (s.light > 0.02f) glow(s, if (look.effect == Effect.FLARE || look.effect == Effect.STARDUST) 1f else 0.6f)
+        when (look.effect) {
+            Effect.STARDUST -> stardust(s)
+            Effect.FLARE -> { blades(s); embers(s) }
+            Effect.SPARKS -> sparks(s)
+            Effect.PETALS -> petals(s)
+            Effect.RIPPLES -> ripples(s)
+            Effect.CALM -> Unit
+        }
+    }
+    // The line where notes meet the keys.
+    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Palette.Ivory.copy(alpha = 0.35f)), size.height - 3.dp.toPx(), size.height), Offset(0f, size.height - 3.dp.toPx()))
+}
+
+private fun DrawScope.forEachStrike(scene: StageScene, trails: List<Trail>, time: Double, view: Pair<Double, Double>, look: StageLook, draw: (Strike) -> Unit) {
     val scale = size.width / view.second.toFloat()
     // Keys can be tiny on a screen that shows them all. The light is not.
     val wide = maxOf(Keyboard.WHITE_WIDTH.toFloat() * scale, 13.dp.toPx())
@@ -97,19 +131,131 @@ internal fun DrawScope.drawStrikes(scene: StageScene, trails: List<Trail>, time:
             age, if (to == null) -1f else (time - to).toFloat(), 0.62f + 0.55f * velocity / 100f, pitch * 131 + (from * 100).toInt(), time,
         )
         if (s.x < -wide * 5 || s.x > size.width + wide * 5) return
-        if (s.light > 0.02f) glow(s, if (look.effect == Effect.FLARE) 1f else 0.6f)
-        when (look.effect) {
-            Effect.FLARE -> { blades(s); embers(s) }
-            Effect.SPARKS -> sparks(s)
-            Effect.PETALS -> petals(s)
-            Effect.RIPPLES -> ripples(s)
-            Effect.CALM -> Unit
-        }
+        draw(s)
     }
     scene.forEachBetween(time - LONGEST, time) { strike(it.note.pitch, it.hand, it.note.start, it.releaseAt, it.note.velocity) }
     for (t in trails) if (t.to.let { it == null || time - it < LONGEST }) strike(t.pitch, t.hand, t.from, t.to, t.velocity)
-    // The line where notes meet the keys.
-    drawRect(Brush.verticalGradient(listOf(Color.Transparent, Palette.Ivory.copy(alpha = 0.35f)), size.height - 3.dp.toPx(), size.height), Offset(0f, size.height - 3.dp.toPx()))
+}
+
+/** A cloud of smoke, drawn once. */
+private val puffs: List<ImageBitmap> by lazy {
+    List(3) { kind ->
+        val n = 96
+        fun noise(x: Float, y: Float, seed: Int): Float {
+            val i = floor(x).toInt()
+            val j = floor(y).toInt()
+            val u = (x - i).let { it * it * (3 - 2 * it) }
+            val v = (y - j).let { it * it * (3 - 2 * it) }
+            fun at(a: Int, b: Int) = chance(seed * 977 + a, b)
+            return (at(i, j) * (1 - u) + at(i + 1, j) * u) * (1 - v) + (at(i, j + 1) * (1 - u) + at(i + 1, j + 1) * u) * v
+        }
+        val pixels = IntArray(n * n) { p ->
+            val x = p % n / n.toFloat()
+            val y = p / n / n.toFloat()
+            // Clouds within clouds, bent by other clouds.
+            val bend = noise(x * 3 + 5, y * 3, kind + 20) - 0.5f
+            var sum = 0f
+            var weight = 0.55f
+            var scale = 3f
+            for (o in 0..3) {
+                sum += weight * noise((x + bend * 0.35f) * scale + 9 * o, (y - bend * 0.35f) * scale, kind * 7 + o)
+                weight *= 0.52f
+                scale *= 2.1f
+            }
+            val away = hypot(x - 0.5f, y - 0.5f) * 2
+            val fade = (1 - away).coerceIn(0f, 1f).let { it * it * (3 - 2 * it) }
+            val a = ((sum - 0.38f) * 2.6f).coerceIn(0f, 1f) * fade
+            (a * 255).toInt() shl 24 or 0xFFFFFF
+        }
+        android.graphics.Bitmap.createBitmap(pixels, n, n, android.graphics.Bitmap.Config.ARGB_8888).asImageBitmap()
+    }
+}
+
+/** Calls [draw] for everything that streams out of a key while it sounds, with a number and how much of its life is gone. */
+private inline fun Strike.stream(rate: Float, shortest: Float, longest: Float, draw: (i: Int, age: Float, gone: Float) -> Unit) {
+    val sounding = if (lifted > 0) age - lifted else age
+    // The strike itself throws up a handful at once.
+    val burst = (rate * 0.35f * power).toInt()
+    val last = minOf((sounding * rate).toInt(), (age * rate).toInt())
+    for (i in maxOf(-burst, ((age - longest) * rate).toInt() - burst)..last) {
+        val old = if (i < 0) age - 0.05f * chance(seed, i + 9000) else age - i / rate
+        val life = shortest + (longest - shortest) * chance(seed, i)
+        if (old < 0 || old >= life) continue
+        draw(i, old, old / life)
+    }
+}
+
+/** Smoke in the colour of the hand that curls up beside the note. */
+private fun DrawScope.mist(s: Strike) {
+    val tint = lerp(s.color, Color(0xFF5A5BFF), 0.3f)
+    s.stream(5.5f, 1.1f, 1.8f) { i, _, gone ->
+        val wide = s.wide * (1.7f + 2.6f * gone) * (0.8f + 0.5f * chance(s.seed, i + 300))
+        val x = s.x + (chance(s.seed, i + 100) - 0.5f) * s.wide * (1.6f + 1.6f * gone) + sin(gone * 5 + i * 1.7).toFloat() * s.wide * 0.45f
+        val y = s.floor - s.wide * (0.4f + 6.4f * (1 - (1 - gone).pow(1.6f)) * (0.7f + 0.5f * chance(s.seed, i + 200)) * s.power)
+        val shown = minOf(1f, gone * 5) * (1 - gone).pow(1.4f) * 0.5f
+        rotate(360 * chance(s.seed, i + 400) + (chance(s.seed, i + 500) - 0.5f) * 90 * gone, Offset(x, y)) {
+            drawImage(
+                puffs[Math.floorMod(i, puffs.size)], dstOffset = IntOffset((x - wide / 2).toInt(), (y - wide / 2).toInt()), dstSize = IntSize(wide.toInt() + 1, wide.toInt() + 1),
+                alpha = shown.coerceIn(0f, 1f), colorFilter = ColorFilter.tint(tint), blendMode = BlendMode.Plus,
+            )
+        }
+    }
+}
+
+private val speck = ThreadLocal.withInitial {
+    android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG).apply {
+        strokeCap = android.graphics.Paint.Cap.ROUND
+        xfermode = android.graphics.PorterDuffXfermode(android.graphics.PorterDuff.Mode.ADD)
+    }
+}
+private val specks = ThreadLocal.withInitial { Array(4) { FloatArray(256) } }
+
+/** Fine glowing dust that swirls up along both sides of the note, thin beams, and a white bloom on the keys. */
+private fun DrawScope.stardust(s: Strike) {
+    val at = Offset(s.x, s.floor)
+    if (s.light > 0.02f) {
+        val reach = s.wide * (2.6f + 1.6f * s.hit) * s.power
+        scale(1f, 0.62f, at) {
+            drawCircle(Brush.radialGradient(0f to Color.White.copy(alpha = 0.8f), 0.3f to s.hot.copy(alpha = 0.42f), 1f to Color.Transparent, center = at, radius = reach), reach, at, minOf(1f, s.light), blendMode = BlendMode.Plus)
+        }
+        for (i in 0..5) {
+            val beat = sin(s.time * (2.2 + 2 * chance(s.seed, i + 30)) + i * 2.4).toFloat()
+            if (beat < 0) continue
+            val x = s.x + (chance(s.seed, i + 40) - 0.5f) * s.wide * 3.2f
+            val foot = s.floor - s.wide * (0.6f + 2.4f * chance(s.seed, i + 50))
+            val tall = s.wide * (1.2f + 2.6f * chance(s.seed, i + 60)) * s.power
+            val thin = s.wide * 0.07f
+            drawRect(Brush.verticalGradient(listOf(Color.Transparent, s.color.copy(alpha = 0.55f * beat * s.light.coerceIn(0f, 1f)), Color.Transparent), foot - tall, foot), Offset(x - thin, foot - tall), Size(thin * 2, tall), blendMode = BlendMode.Plus)
+        }
+    }
+    val groups = specks.get()!!
+    val counts = IntArray(4)
+    s.stream(46f, 0.7f, 1.8f) { i, age, gone ->
+        val side = if (chance(s.seed, i + 700) < 0.5f) -1 else 1
+        val rise = (1 - (1 - gone).pow(1.5f)) * (1.2f + 6.8f * chance(s.seed, i + 800).pow(1.4f)) * s.power
+        // All dust floats in the same slow whirl, which makes ribbons of it.
+        val whirl = sin(rise * 1.15 + s.time * 1.5 + s.seed) * (0.15 + 0.75 * gone) + sin(rise * 2.7 - s.time * 2.3 + side) * 0.22 * gone
+        val x = s.x + s.wide * (side * (0.42f + 0.35f * chance(s.seed, i + 900) * (1 + 2 * gone)) + whirl.toFloat())
+        val y = s.floor - s.wide * rise
+        val twinkle = 0.65f + 0.35f * sin(age * 17 + i * 1.3).toFloat()
+        val bright = (1 - gone) * minOf(1f, gone * 12) * twinkle
+        val group = if (bright > 0.55f) 0 else if (bright > 0.28f) 1 else if (bright > 0.08f) 2 else return@stream
+        val into = if (group == 0 && i % 5 == 0) 3 else group
+        val n = counts[into]
+        if (n + 1 < groups[into].size) {
+            groups[into][n] = x
+            groups[into][n + 1] = y
+            counts[into] = n + 2
+        }
+    }
+    drawIntoCanvas {
+        val paint = speck.get()!!
+        for (g in 0..3) if (counts[g] > 0) {
+            paint.color = (when (g) { 0 -> s.hot; 1 -> lerp(s.color, Color.White, 0.45f).copy(alpha = 0.8f); 2 -> s.color.copy(alpha = 0.5f); else -> Color.White }).toArgb()
+            paint.strokeWidth = (when (g) { 0 -> 1.7f; 1 -> 1.4f; 2 -> 1.1f; else -> 2.6f }).dp.toPx()
+            it.nativeCanvas.drawPoints(groups[g], 0, counts[g], paint)
+        }
+    }
 }
 
 /** Light that adds up: a wide haze in the colour of the hand, a streak along the keys, and a white-hot heart. */

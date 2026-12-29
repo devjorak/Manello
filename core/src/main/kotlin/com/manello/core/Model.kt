@@ -99,6 +99,9 @@ class TempoMap(changes: List<Pair<Double, Double>>) {
     /** 120 beats a minute from start to end is what files say that know no tempo. */
     val isUsual get() = beats.size == 1 && secondsPerBeat[0] == 0.5
 
+    /** Seconds in a quarter note from [beat] on. */
+    fun pace(beat: Double) = secondsPerBeat[indexIn(beats, beat)]
+
     /** The same music with every note value [factor] times as long. */
     fun stretched(factor: Double) = if (factor == 1.0) this else TempoMap(beats.indices.map { beats[it] * factor to secondsPerBeat[it] / factor })
 
@@ -140,6 +143,9 @@ data class Mark(val sort: Sort, val staff: Int, val beat: Double, val end: Doubl
 /** Quarter notes after which a printed pedal without an end stops blurring the music. */
 private const val LONGEST_PEDAL = 8.0
 
+/** Where the loudness of the notes comes from: only from the marks beside them, from a file that says it for whole passages, or from the fingers of a player. */
+enum class Touch { MARKED, STEPS, PLAYED }
+
 class Song(
     val title: String,
     /** Sorted by start time, then pitch. */
@@ -152,6 +158,7 @@ class Song(
     pedals: List<ClosedFloatingPointRange<Double>> = emptyList(),
     /** Slurs, dots, loudness and everything else that is printed around the notes. */
     val marks: List<Mark> = emptyList(),
+    val touch: Touch = Touch.MARKED,
 ) {
     val measures = measures.withUpbeats()
 
@@ -174,13 +181,13 @@ class Song(
             .map { tempo.toSeconds(it) to (it == m.beat && m.beats >= m.fullBeats - 1e-6) }
     }
 
-    fun withPedals(pedals: List<ClosedFloatingPointRange<Double>>) = Song(title, notes, tracks, measures, tempo, isLoose, pedals, marks)
+    fun withPedals(pedals: List<ClosedFloatingPointRange<Double>>) = Song(title, notes, tracks, measures, tempo, isLoose, pedals, marks, touch)
 
-    fun withTitle(title: String) = Song(title, notes, tracks, measures, tempo, isLoose, pedals, marks)
+    fun withTitle(title: String) = Song(title, notes, tracks, measures, tempo, isLoose, pedals, marks, touch)
 
-    fun withNotes(changed: List<Note>) = Song(title, changed, tracks, measures, tempo, isLoose, pedals, marks)
+    fun withNotes(changed: List<Note>) = Song(title, changed, tracks, measures, tempo, isLoose, pedals, marks, touch)
 
-    fun withTracks(keep: Set<Int>) = Song(title, notes.filter { it.track in keep }, tracks, measures, tempo, isLoose, pedals, marks.filter { it.track in keep })
+    fun withTracks(keep: Set<Int>) = Song(title, notes.filter { it.track in keep }, tracks, measures, tempo, isLoose, pedals, marks.filter { it.track in keep }, touch)
 
     /**
      * The tracks a pianist would most likely want: the piano ones, or everything

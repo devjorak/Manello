@@ -14,6 +14,7 @@ import com.manello.core.Plan
 import com.manello.core.Reading
 import com.manello.core.SongFormatException
 import com.manello.piano.ui.PianoLink
+import com.manello.core.PianoSound
 import com.manello.piano.ui.StageLook
 import org.json.JSONArray
 import org.json.JSONObject
@@ -73,6 +74,10 @@ class Library(private val context: Context) {
     var pianoLink: PianoLink
         get() = PianoLink(settings.getBoolean("pianoSounds", true), settings.getBoolean("pianoPlays", false), settings.getBoolean("pedalTurned", false))
         set(value) = settings.edit().putBoolean("pianoSounds", value.isHeard).putBoolean("pianoPlays", value.plays).putBoolean("pedalTurned", value.isPedalTurned).apply()
+    var sound: PianoSound
+        get() = PianoSound.entries.firstOrNull { it.name == settings.getString("sound", null) } ?: PianoSound.CONCERT
+        set(value) = settings.edit().putString("sound", value.name).apply()
+
     var pianoVolume: Float
         get() = settings.getFloat("pianoVolume", 1f)
         set(value) = settings.edit().putFloat("pianoVolume", value).apply()
@@ -207,7 +212,7 @@ class Library(private val context: Context) {
     fun read(uri: Uri): Pair<String, ByteArray> {
         val name = context.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use {
             if (it.moveToFirst()) it.getString(0) else null
-        } ?: uri.lastPathSegment ?: "Song"
+        } ?: uri.lastPathSegment ?: "Music"
         val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
             val out = java.io.ByteArrayOutputStream()
             val buffer = ByteArray(16_384)
@@ -215,7 +220,7 @@ class Library(private val context: Context) {
                 val n = input.read(buffer)
                 if (n < 0) break
                 out.write(buffer, 0, n)
-                if (out.size() > LARGEST) throw SongFormatException("This file is too big to be a song.")
+                if (out.size() > LARGEST) throw SongFormatException("This file is too big to be music.")
             }
             out.toByteArray()
         } ?: throw SongFormatException("This file could not be opened.")

@@ -74,7 +74,7 @@ class NotationTest {
             val later = Note(60, 3.0, 3.5)
             player.load(listOf(note, later).map { PlayedNote(it, Hand.RIGHT, 1, it.end) }, pedals)
             player.play()
-            val out = FloatArray((second * 1000).toInt())
+            val out = FloatArray((second * 1000).toInt() * 2)
             player.render(out)
             return abs(out.last())
         }
@@ -90,7 +90,7 @@ class NotationTest {
         val player = Player(listOf(steady), 1000)
         return steps.map {
             player.it()
-            val out = FloatArray(400)
+            val out = FloatArray(800)
             player.render(out)
             abs(out.last())
         }
@@ -120,16 +120,33 @@ class NotationTest {
     @Test fun `a connected piano can play the song itself`() {
         val sent = ArrayList<String>()
         val player = Player(listOf(steady), 1000)
-        player.playOn { p, v -> sent += "$p $v" }
+        player.playOn({ p, v -> sent += "$p $v" })
         player.load(listOf(PlayedNote(Note(60, 0.0, 0.5, 70), Hand.RIGHT, 1, 0.5), PlayedNote(Note(64, 0.6, 2.0, 80), Hand.RIGHT, 3, 2.0)))
         player.play()
-        val out = FloatArray(1000)
+        val out = FloatArray(2000)
         player.render(out)
         assertTrue(out.all { it == 0f })
         assertEquals(listOf("60 70", "60 0", "64 80"), sent)
         player.pause()
         player.render(out)
         assertEquals("64 0", sent.last())
+    }
+
+    @Test fun `a connected piano gets the pedal too, and lets go of it`() {
+        val sent = ArrayList<String>()
+        val player = Player(listOf(steady), 1000)
+        player.load(listOf(PlayedNote(Note(60, 0.0, 0.5, 70), Hand.RIGHT, 1, 0.5), PlayedNote(Note(64, 1.0, 2.0, 80), Hand.RIGHT, 3, 2.0)), listOf(0.1..1.0, 1.0..1.9))
+        player.playOn({ p, v -> sent += "$p $v" }, { sent += if (it) "down" else "up" })
+        player.play()
+        repeat(96) { player.render(FloatArray(50)) }
+        // The keys come up with the fingers, and the pedal is cleared between two harmonies.
+        assertEquals(listOf("60 70", "down", "60 0", "64 80", "up", "down", "up", "64 0"), sent)
+        player.seek(0.3)
+        player.play()
+        player.render(FloatArray(400))
+        player.pause()
+        player.render(FloatArray(400))
+        assertEquals("up", sent.last())
     }
 
     @Test fun `the foot changes with the harmony`() {

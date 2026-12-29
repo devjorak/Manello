@@ -3,6 +3,8 @@
 1. Get the scores: `git clone https://github.com/MutopiaProject/MutopiaProject`. `catalog.tsv` names the folder of each piece.
 2. Run `convert-ly -e` and then LilyPond 2.24 on each score, with `-dno-print-pages -dbackend=null -dinclude-settings=notation.ily`.
    Put the MIDI file at `WORK/<id>/out.midi` and the notation at `WORK/<id>/notation.tsv`.
+   Then run it once more with `-dinclude-settings=printed.ily` and put `printed.tsv` beside them. It has the words and the loudness that a
+   score prints but leaves out of its MIDI part. `printed.py` finds the bars they belong to, also where the MIDI part plays repeats out.
    Some scores don't play their repeats. Include `repeats.ily` too for fantasia-d-minor, fur-elise, gymnopedie-1, minuet-g,
    minuet-g-minor, musette, rondo-alla-turca and sonata-k545, and with `only-last` for pathetique-1 and moonlight-3.
    Some scores call `\articulate`, which changes note lengths and drops signs. Take that call out first.

@@ -22,7 +22,7 @@ FINGERS = [
     ("ring", (17.0, 87, 3.0), 5, (49, 32, 25), (8.4, 7.3, 6.3, 4.8)),
     ("little", (33.0, 76, -1.0), 13, (38, 24, 22), (7.5, 6.3, 5.5, 4.2)),
 ]
-THUMB = ("thumb", (-17.0, 17, -7.0), (-47, -33, -22), (46, 37, 31), (10.5, 9.0, 8.0, 6.0))
+THUMB = ("thumb", (-17.0, 17, -7.0), (-47, -33, -22), (47, 34, 28), (12.0, 9.8, 8.6, 6.6))
 
 
 def step(p, heading, length, drop=0.0):
@@ -120,16 +120,19 @@ class Flesh:
     broad = 1.0
     tendons = 1.0
     knuckles = 1.0
-    nail_width, nail_length, nail_ahead = 0.80, 1.35, -0.75
+    nail_width, nail_length, nail_ahead = 0.80, 1.50, -0.85
     arm = (19.0, 36.0)
     fork = 6
 
     def __init__(self):
-        self.chains = [(n, p, tuple(a * b for a, b in zip(r, self.thick))) for n, p, r in chains]
+        # The thumb is full already, so puffy hands add less to it.
+        self.chains = [(n, p, tuple(a * (1 + (b - 1) * (0.7 if n == "thumb" and b > 1 else 1)) for a, b in zip(r, self.thick))) for n, p, r in chains]
 
     def finger(self, P, c):
         # The last bone ends inside the pad, so that the fingertip surface is at its end.
         _, pts, r = self.chains[c]
+        if c == 0:
+            return self.thumb(P, pts, r)
         d = np.array(pts[3], float) - np.array(pts[2], float)
         end = np.array(pts[3], float) - d / np.linalg.norm(d) * r[3]
         f = limb(P, pts[0], pts[1], r[0], r[1] * 0.93, 0.96)
@@ -137,6 +140,16 @@ class Flesh:
         f = melt(f, limb(P, pts[2], end, r[2] * 0.94, r[3], 0.88), 2.2)
         # The soft pad under the tip.
         return melt(f, ball(P, end - d / np.linalg.norm(d) * r[3] * 0.9 - [0, 0, r[3] * 0.35], r[3] * 0.93), 3.0)
+
+    def thumb(self, P, pts, r):
+        """Fuller than a finger, with a waist behind the last joint and a broad tip."""
+        d = np.array(pts[3], float) - np.array(pts[2], float)
+        d /= np.linalg.norm(d)
+        end = np.array(pts[3], float) - d * r[3]
+        f = limb(P, pts[0], pts[1], r[0], r[1], 0.94)
+        f = melt(f, limb(P, pts[1], pts[2], r[1] * 0.98, r[2] * 0.96, 0.95), 5.0)
+        f = melt(f, limb(P, pts[2], end, r[2] * 0.95, r[3] * 1.02, 0.84), 4.0)
+        return melt(f, ball(P, end - d * r[3] * 1.0 - [0, 0, r[3] * 0.22], r[3] * 1.06), 4.0)
 
     def nail(self, P, c):
         _, pts, r = self.chains[c]
@@ -160,9 +173,9 @@ class Flesh:
             f = one if f is None else melt(f, one, 9)
         # Ball of the thumb, heel of the hand, and the web between thumb and index finger.
         t = chains[0][1]
-        f = melt(f, limb(P, (-9, 14, -9), (t[1][0] + 9, t[1][1] - 8, t[1][2] - 1), 13 * b, 8.6 * b), 12)
+        f = melt(f, limb(P, (-8, 12, -9), (t[1][0] + 6, t[1][1] - 6, t[1][2] - 1), 14 * b, 10.0 * b), 13)
         f = melt(f, limb(P, (13, 16, -8), (30, 60, -6), 12 * b, 8 * b), 11)
-        f = melt(f, limb(P, (-24, 40, -5), (-25, 66, -2), 8, 5.5, 0.75), 13)
+        f = melt(f, limb(P, (-27, 40, -7), (-25, 68, -3), 9.5, 6.0, 0.7), 14)
         # A slim wrist that widens a little into the forearm.
         w, a = self.arm
         f = melt(f, limb(P, (0, 14, -3), (1, -14, -3), w + 1.5, w, 0.72), 14)
@@ -240,6 +253,54 @@ class Glam(Flesh):
         q = (P - np.array([1.0, -20, -3])) * np.array([1, 1, 1 / 0.76])
         out.append(np.sqrt((np.sqrt(q[..., 0] ** 2 + q[..., 2] ** 2) - 22.6) ** 2 + q[..., 1] ** 2) - 1.9)
         out.append(np.sqrt((np.sqrt(q[..., 0] ** 2 + q[..., 2] ** 2) - 23.0) ** 2 + (q[..., 1] + 6) ** 2) - 1.4)
+        return np.minimum.reduce(out)
+
+
+class Ghoul(Flesh):
+    """Bony and pale, with black claws. An iron shackle sits on the wrist, and its chain is broken."""
+
+    triangles = 15000
+    thick = (0.97, 0.95, 0.94, 0.88)
+    broad = 0.97
+    tendons = 1.35
+    knuckles = 1.05
+    nail_width, nail_length, nail_ahead = 0.88, 2.05, -0.2
+    arm = (18.0, 33.0)
+    links = [(17, -25, 13), (27, -33, 11), (35, -44, 7), (39, -57, 3), (40, -71, 0)]
+
+    def almond(self, y):
+        return np.where(y > -0.1, 1 - 0.78 * np.clip(y + 0.1, 0, 1.1) ** 1.35, 1.0)
+
+    def cuff(self, P, a, b, r, thick):
+        """A flat iron band around the wrist, from a to b."""
+        q = (P - np.array([1.0, 0, -3])) * np.array([1, 1, 1 / 0.8])
+        d = np.stack([np.abs(np.sqrt(q[..., 0] ** 2 + q[..., 2] ** 2) - r) - (thick - 0.7), np.abs(P[..., 1] - (a + b) / 2) - (abs(a - b) / 2 - 0.7)], -1)
+        return norm(np.maximum(d, 0)) + np.minimum(d.max(-1), 0) - 0.7
+
+    def link(self, P, a, b, flat, gap):
+        """One link of the chain from a to b, lying or standing. A broken one has a gap."""
+        a, b = np.array(a, float), np.array(b, float)
+        along, side, up = axes_of(a, b)
+        half = np.linalg.norm(b - a) / 2
+        q = P - (a + b) / 2
+        if not flat:
+            side, up = up, side
+        x, y, z = q @ side, q @ along, q @ up
+        y2 = np.maximum(np.abs(y) - half * 0.62, 0)
+        d = np.sqrt((np.sqrt(x * x + y2 * y2) - 4.1) ** 2 + z * z) - 1.55
+        return np.maximum(d, 2.6 - norm(np.stack([x - 4.1, y - 1.0], -1))) if gap else d
+
+    def second(self, P):
+        out = [self.cuff(P, -3, -23, 21.6, 1.9), self.cuff(P, -2.5, -6.5, 22.6, 2.2), self.cuff(P, -19.5, -23.5, 22.6, 2.2)]
+        # Rivets, the hinge, and the eye that holds the chain.
+        for a in (-0.9, -0.3, 0.3, 0.9):
+            out.append(ball(P, (1 + math.sin(a) * 23.2, -13, -3 + math.cos(a) * 23.2 * 0.8), 2.1))
+        out.append(limb(P, (-21.5, -5, 3), (-21.5, -21, 3), 3.0, 3.0))
+        out.append(ring(P, (12, -24.5, 14), (1, 0.2, 0.3), 4.0, 1.6))
+        for i in range(len(self.links) - 1):
+            a, b = np.array(self.links[i], float), np.array(self.links[i + 1], float)
+            d = (b - a) / np.linalg.norm(b - a) * 1.5
+            out.append(self.link(P, a - d, b + d, i % 2 == 0, i == len(self.links) - 2))
         return np.minimum.reduce(out)
 
 
@@ -445,11 +506,12 @@ class Skeleton(Parts):
         return out
 
 
-STYLES = {"slim": Slim, "strong": Strong, "glam": Glam, "anime": Anime, "cartoon": Cartoon, "cat": Cat, "robot": Robot, "skeleton": Skeleton}
+STYLES = {"slim": Slim, "strong": Strong, "glam": Glam, "ghoul": Ghoul, "anime": Anime, "cartoon": Cartoon, "cat": Cat, "robot": Robot, "skeleton": Skeleton}
 STYLE = sys.argv[2]
 SKIN, NAIL = (0.86, 0.60, 0.46), (0.92, 0.66, 0.58)
 PAINT = {
     "slim": (SKIN, NAIL, NAIL), "strong": (SKIN, NAIL, NAIL), "glam": (SKIN, (0.80, 0.02, 0.05), (0.9, 0.6, 0.2)), "anime": ((1, 0.80, 0.70), (1, 1, 1), (0.05, 0.09, 0.27)),
+    "ghoul": ((0.86, 0.82, 0.85), (0.01, 0.01, 0.015), (0.12, 0.12, 0.14)),
     "cartoon": ((0.9, 0.9, 0.92), (0.1, 0.1, 0.14), (0.04, 0.04, 0.06)), "cat": ((1.0, 0.53, 0.2), (1, 0.95, 0.85), (0.7, 0.2, 0.05)),
     "robot": ((0.75, 0.8, 0.88), (0.1, 0.9, 1.0), (0.06, 0.07, 0.1)), "skeleton": ((0.95, 0.88, 0.75),) * 3,
 }
@@ -539,7 +601,8 @@ def soft_weights():
                 d = d + before / np.linalg.norm(before)
                 d /= np.linalg.norm(d)
             s = (V - a) @ d
-            width = (r[j] * (1.7 if j == 0 else 1.0)) if c else r[j] * (2.2 if j == 0 else 1.1)
+            # A thumb bends softly. Its skin gives over a longer stretch.
+            width = (r[j] * (1.7 if j == 0 else 1.0)) if c else r[j] * (2.6, 1.7, 1.35)[j]
             amounts.append(ease((s + width) / (2 * width)))
         # Past the first joint, everything belongs to the finger, also the nail that stands proud of it.
         first = np.maximum(amounts[0] * own, np.where(owner == c, amounts[1], 0))
@@ -553,7 +616,7 @@ def soft_weights():
     free = np.clip(1 - total, 0, 1)
     W[:, 0] = 1 - W[:, 1:].sum(-1)
     near = (W[:, 0] > 0.02) & (W[:, 0] < 0.999)
-    for _ in range(6):
+    for _ in range(12):
         acc, n = np.zeros_like(W), np.zeros(len(V))
         for a, b in ((0, 1), (1, 0)):
             np.add.at(acc, edges[:, a], W[edges[:, b]])

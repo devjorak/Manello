@@ -3,10 +3,12 @@ package com.manello.piano
 import android.content.res.AssetManager
 import com.manello.core.Demos
 import com.manello.core.Pedalling
+import com.manello.core.Performance
 import com.manello.core.Plan
 import com.manello.core.Song
 import com.manello.core.SongReader
 import com.manello.core.Tunes
+import com.manello.piano.ui.Shelf
 import com.manello.piano.ui.SongRow
 
 /** The music that comes with the app. */
@@ -18,16 +20,19 @@ class Songs(private val assets: AssetManager, private val pictures: Pictures? = 
     }
 
     private val paces = SongReader.paces(assets.open("songs/pace.tsv").bufferedReader().use { it.readText() })
+    private val styles = SongReader.paces(assets.open("songs/style.tsv").bufferedReader().use { it.readText() })
     private val files = assets.list("songs").orEmpty().toSet()
 
     private fun row(id: String, title: String, composer: String) = SongRow(id, title, composer, false, pictures?.matching(composer))
 
-    /** Section titles with their songs, in the order to show them. */
-    val sections: List<Pair<String, List<SongRow>>> =
-        (listOf("Start here" to START) + Tunes.sections).map { (section, ids) ->
-            section to ids.map { id -> Demos.all.first { it.id == id }.let { row(it.id, it.title, it.composer) } }
-        } +
-            entries.groupBy { it.section }.map { (section, songs) -> section to songs.map { row(it.id, it.title, it.composer) } }
+    private fun shelf(title: String, ids: List<String>, areSongs: Boolean) =
+        Shelf(title, ids.map { id -> Demos.all.first { it.id == id }.let { row(it.id, it.title, it.composer) } }, areSongs)
+
+    /** Everything that comes with the app, in the order to show it: classical pieces first, then songs. */
+    val sections: List<Shelf> = entries.groupBy { it.section }.map { (title, pieces) -> Shelf(title, pieces.map { row(it.id, it.title, it.composer) }) }.toMutableList().apply {
+        add(0, shelf("Start here", START, false))
+        add(2, shelf("Classics made easy", Tunes.classics, false))
+    } + Tunes.sections.map { (title, ids) -> shelf(title, ids, true) }
 
     /** Pieces that do well in the background. */
     val calm: List<String> = entries.filter { it.section == "Calm" || it.id in CALM_TOO }.map { it.id }
@@ -38,8 +43,8 @@ class Songs(private val assets: AssetManager, private val pictures: Pictures? = 
     fun title(id: String): String? = Demos.all.firstOrNull { it.id == id }?.title ?: entries.firstOrNull { it.id == id }?.title
 
     fun open(id: String): Song {
-        Demos.all.firstOrNull { it.id == id }?.let { return it.song() }
-        val song = SongReader.readOwn(assets.open(if ("$id.mxl" in files) "songs/$id.mxl" else "songs/$id.mid").use { it.readBytes() }, title(id)!!, paces[id])
+        Demos.all.firstOrNull { it.id == id }?.let { return Performance(Performance.Style(level = 76)).play(it.song(), timed = false) }
+        val song = SongReader.readOwn(assets.open(if ("$id.mxl" in files) "songs/$id.mxl" else "songs/$id.mid").use { it.readBytes() }, title(id)!!, paces[id], styles[id])
         return if (id in PEDALLED) song.withPedals(Pedalling.byEar(song)) else song
     }
 

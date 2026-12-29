@@ -21,10 +21,13 @@ object Tunes {
 
     val all get() = tunes.map { t -> Demos.Demo(t.id, t.title, t.composer) { arrange(t) } }
 
-    /** Tunes under these headings, by id. */
+    /** Classical pieces in an easy version for two hands, by id. */
+    val classics = listOf("canon", "swan-lake", "cancan")
+
+    /** Songs under these headings, by id. */
     val sections: List<Pair<String, List<String>>> get() = listOf(
-        "Original pop pieces" to listOf("neon-rain", "slow-sunset", "runaway", "after-two"),
-        "Songs everybody knows" to listOf("canon", "greensleeves", "scarborough", "sakura", "korobeiniki", "amazing-grace", "saints", "auld-lang-syne", "birthday", "twinkle", "cancan", "swan-lake"),
+        "Original pop songs" to listOf("neon-rain", "slow-sunset", "runaway", "after-two"),
+        "Songs everybody knows" to listOf("greensleeves", "scarborough", "sakura", "korobeiniki", "amazing-grace", "saints", "auld-lang-syne", "birthday", "twinkle"),
         "Christmas" to listOf("bells", "jingle-bells", "silent-night", "deck-the-halls", "joy-to-the-world", "merry-christmas"),
     )
 

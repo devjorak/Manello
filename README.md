@@ -21,11 +21,19 @@ Every piece also comes as "Easier" and "Easy", worked out by `Simplifier.kt`. To
 
 The score is engraved like a printed one: ties and slurs, beams, voices, cue-sized grace notes, tuplets, trills, dynamics, hairpins, octave lines and pedal signs. `Engraver.kt` lays it out. The pieces of the app carry all of this from their scores, and `Ornaments.kt` plays their trills, turns and staccato dots. Your own MIDI files are never changed that way.
 
+## Pieces as they are written
+
+Every piece opens at its original tempo: the composer's metronome mark where pianists follow it, or the usual concert speed. `core/.../Performance.kt` plays what the score prints: loudness and hairpins, accents, staccato, slurs, fermatas, "rit." and "a tempo". It also lets the melody sing above the other notes, and phrases breathe a little. How much is in `style.tsv` beside the songs. A MIDI file that you open keeps its own sound exactly.
+
+"Build up the speed" repeats the music from 60%, a little faster each time, up to the original tempo.
+
+A connected piano can play the piece itself, with the same touch and with its own right pedal.
+
 ## Play along on a real piano
 
 Connect a digital piano or MIDI keyboard to the phone with a USB cable, or by Bluetooth with the plug button. The right, middle and left pedals work, half pedalling too, and the pedal can be turned around for keyboards that send it the wrong way. The app can also play a piece on the connected piano. The app sounds the keys, and:
 
-- in a song, "Wait for me" stops at each note until you play it. Notes, score and hands move with you. Choose "Practise left" or "Practise right" and the app plays the other hand.
+- in a piece, "Wait for me" stops at each note until you play it. Notes, score and hands move with you. Choose "Practise left" or "Practise right" and the app plays the other hand.
 - in "Play the piano", the hands copy what you play and show a finger for every key. The app picks that finger from the keys you played, because a MIDI cable does not carry which finger you used.
 
 ## Write sheet music by playing
@@ -36,9 +44,11 @@ In "Play the piano", tap "Write sheet music" and play on the screen or on a conn
 
 ## Hands, picture and music
 
-The button with the brush opens three pages:
+The button with the brush opens five pages:
 
-- Hands: eight kinds, from slim pianist hands to anime, cartoon, cat, robot and skeleton hands, in many colours and with finishes such as glass, neon and galaxy. All of them share one skeleton, so they all play with the same fingers.
+- Hands: nine kinds, from slim pianist hands to anime, cartoon, cat, robot, skeleton and ghoul hands, in many colours and with finishes such as glass, neon and galaxy. All of them share one skeleton, so they all play with the same fingers.
+- Notes: six kinds of falling notes, from ornate baroque glass to neon, in seven pairs of colours and with effects such as star dust, sparks and petals.
+- Piano: a recorded Steinway B in five rooms and characters, from a concert hall to soft felt.
 - Picture: "Match the piece" shows the composer. Users can also pick their own photo.
 - Music: a piece from the app or the user's own song, cut to the part they like. It plays on the first screen and in free play, and in pieces too if they want.
 
@@ -69,6 +79,7 @@ The comfort weights in `Hands.kt` were learned from about 6,800 finger numbers t
 - `core`: plain Kotlin with no Android in it. File readers, fingering, score layout, hand movement and the sound mixer.
 - `app`: the Android app, written with Jetpack Compose.
 
+- `tools/sounds`: turns the piano recordings into the files the app plays.
 - `tools/hands`: models the hands in Blender without opening its window. `python model_hand.py OUT_DIR STYLE` writes `hand-STYLE.bin` for the app and `hand-STYLE.blend` to look at. It needs the `bpy`, `numpy` and `scikit-image` packages.
 - `tools/icon`: renders the app icon in Blender.
 - `tools/pictures`: draws the concert hall, candlelight and moonlight pictures in Blender, and prepares the portraits of the composers.
@@ -90,7 +101,7 @@ Play asks for a privacy policy link. [PRIVACY.md](PRIVACY.md) is written for tha
 
 ## Credits
 
-- Piano sound: [Salamander Grand Piano](https://sfzinstruments.github.io/pianos/salamander) by Alexander Holm, [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/), shortened and mixed to mono by the app
+- Piano sound: a Steinway B from the [Versilian Community Sample Library](https://github.com/sgossner/VCSL), CC0. `tools/sounds/pack.py` prepares the recordings
 - Music: typeset by volunteers of the [Mutopia Project](https://www.mutopiaproject.org) and by [Noctave](https://noctavepiano.com), mostly CC0, some CC BY and CC BY-SA. `tools/songs/catalog.tsv` names the typesetter and licence of every piece. The song files marked CC BY-SA stay under that licence.
 - Music symbols: [Bravura](https://github.com/steinbergmedia/bravura) by Steinberg, [SIL Open Font License](app/src/main/assets/fonts/Bravura-OFL.txt)
 - Portraits of composers: paintings, drawings and photographs in the public domain, from Wikimedia Commons. `tools/pictures/portraits.tsv` lists each one with its artist and page.

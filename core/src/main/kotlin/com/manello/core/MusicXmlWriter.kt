@@ -28,6 +28,7 @@ object MusicXmlWriter {
 <part id="P1">
 """)
         val lines = (0..1).map { staff -> lines(notes.filter { it.note.isPrinted && staffOf(it) == staff }) }
+        val signs = song.marks.filter { it.sort == Sort.ACCENT || it.sort == Sort.STACCATO }.groupBy({ it.staff to steps(it.beat) }, { it.sort }).mapValues { it.value.distinct() }
         for ((m, bar) in song.measures.withIndex()) {
             val from = steps(bar.beat)
             val to = steps(bar.beat + bar.beats)
@@ -42,6 +43,13 @@ object MusicXmlWriter {
             val feet = song.marks.filter { it.sort == Sort.PEDAL }.flatMap { listOf(steps(it.end) to "stop", steps(it.beat) to "start") }
             // Where the pedal changes, it comes up before it goes down.
             for ((at, type) in feet.filter { (at, type) -> if (type == "stop") at in from + 1..to else at in from until to }.sortedWith(compareBy({ it.first }, { it.second == "start" }))) pedal(out, type, at - from)
+            for (d in song.marks) {
+                if (d.sort == Sort.LOUDNESS && steps(d.beat) in from until to) direction(out, "<dynamics><${d.text}/></dynamics>", steps(d.beat) - from)
+                if (d.sort == Sort.LOUDER || d.sort == Sort.SOFTER) {
+                    if (steps(d.beat) in from until to) direction(out, "<wedge type=\"${if (d.sort == Sort.LOUDER) "crescendo" else "diminuendo"}\"/>", steps(d.beat) - from)
+                    if (steps(d.end) in from + 1..to) direction(out, "<wedge type=\"stop\"/>", steps(d.end) - from)
+                }
+            }
             var first = true
             for (staff in 0..1) for ((v, line) in lines[staff].withIndex()) {
                 val here = line.filter { it.to > from && it.from < to }
@@ -54,7 +62,7 @@ object MusicXmlWriter {
                     val start = maxOf(p.from, from)
                     fill(out, start - at, voice, staff + 1, v > 0)
                     val end = minOf(p.to, to)
-                    sound(out, p, start, end, bar.fifths, voice, staff + 1)
+                    sound(out, p, start, end, bar.fifths, voice, staff + 1, signs[staff to p.from].orEmpty())
                     at = end
                 }
                 fill(out, to - at, voice, staff + 1, v > 0)
@@ -67,6 +75,9 @@ object MusicXmlWriter {
 
     private fun pedal(out: StringBuilder, type: String, offset: Int) =
         out.append("<direction placement=\"below\"><direction-type><pedal type=\"$type\" line=\"no\" sign=\"yes\"/></direction-type><offset>$offset</offset><staff>2</staff></direction>\n")
+
+    private fun direction(out: StringBuilder, what: String, offset: Int) =
+        out.append("<direction placement=\"below\"><direction-type>$what</direction-type><offset>$offset</offset><staff>1</staff></direction>\n")
 
     private fun steps(beat: Double) = Math.round(beat * STEPS).toInt()
 
@@ -120,7 +131,7 @@ object MusicXmlWriter {
         }
     }
 
-    private fun sound(out: StringBuilder, part: Part, from: Int, to: Int, fifths: Int, voice: Int, staff: Int) {
+    private fun sound(out: StringBuilder, part: Part, from: Int, to: Int, fifths: Int, voice: Int, staff: Int, signs: List<Sort>) {
         var at = from
         for (s in shapes(to - from)) {
             val stop = at > part.from
@@ -128,7 +139,7 @@ object MusicXmlWriter {
             val start = at < part.to
             for ((i, n) in part.notes.withIndex()) {
                 val (white, alter) = Engraver.spell(n.note.pitch, fifths)
-                out.append("<note>")
+                out.append("<note dynamics=\"${"%.1f".format(java.util.Locale.ROOT, n.note.velocity / 0.9)}\">")
                 if (i > 0) out.append("<chord/>")
                 out.append("<pitch><step>${"CDEFGAB"[Math.floorMod(white, 7)]}</step>")
                 if (alter != 0) out.append("<alter>$alter</alter>")
@@ -137,6 +148,7 @@ object MusicXmlWriter {
                 if (start) out.append("<tie type=\"start\"/>")
                 out.append("<voice>$voice</voice>${look(s)}<staff>$staff</staff>")
                 val marks = (if (stop) "<tied type=\"stop\"/>" else "") + (if (start) "<tied type=\"start\"/>" else "") +
+                    (if (stop || i > 0 || signs.isEmpty()) "" else signs.joinToString("", "<articulations>", "</articulations>") { if (it == Sort.ACCENT) "<accent/>" else "<staccato/>" }) +
                     if (!stop && n.finger > 0) "<technical><fingering>${n.finger}</fingering></technical>" else ""
                 if (marks.isNotEmpty()) out.append("<notations>$marks</notations>")
                 out.append("</note>\n")

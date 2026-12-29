@@ -24,7 +24,7 @@ object MidiReader {
                 ?.mapNotNull { pair -> pair.split(':').mapNotNull { it.toIntOrNull() }.takeIf { it.size == 2 }?.let { it[0] to it[1] } }?.toMap().orEmpty()
     }
 
-    fun read(bytes: ByteArray, fallbackTitle: String, pace: Pace? = null): Song {
+    fun read(bytes: ByteArray, fallbackTitle: String, play: ((Song) -> Song)? = null): Song {
         if (!looksLikeMidi(bytes)) throw SongFormatException("This is not a MIDI file.")
         val headerAt = if (tag(bytes, 0) == "RIFF") indexOf(bytes, "MThd") else 0
         if (headerAt < 0 || bytes.size < headerAt + 14) throw SongFormatException("This MIDI file is damaged.")
@@ -107,7 +107,7 @@ object MidiReader {
             fallbackTitle, hands, tracks, measures, tempo, pedals = pedals(feet, notes.maxOf { it.end }) { tempo.toSeconds(it / ticksPerBeat) },
             marks = words.flatMap { w -> marks(w, if (hands.any { it.track == w.firstVoice && it.writtenFor == Hand.LEFT }) 1 else 0, ticksPerBeat) },
         )
-        return Ornaments.play(pace?.apply(song) ?: song)
+        return Ornaments.play(play?.invoke(song) ?: song)
     }
 
     /** Adds the voice and the spelling that the score has for a note. */

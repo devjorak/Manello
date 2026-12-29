@@ -184,9 +184,9 @@ class HandPoser(size: HandSize) {
         val full = length.sum()
         val along = DoubleArray(3) { to[it] / wanted }
 
-        // Which way the knuckles stand out: up for the fingers, sideways for the thumb.
+        // Which way the knuckles stand out: up for the fingers, up and sideways for the thumb.
         val thumb = f == 0
-        val bulge = if (thumb) column(hand, 0).let { x -> DoubleArray(3) { -x[it] * 0.9 + (if (it == 2) 0.45 else 0.0) } }
+        val bulge = if (thumb) column(hand, 0).let { x -> DoubleArray(3) { -x[it] * 0.62 + (if (it == 2) 0.8 else 0.0) } }
         else doubleArrayOf(0.0, 0.0, 1.0)
         val dot = bulge[0] * along[0] + bulge[1] * along[1] + bulge[2] * along[2]
         for (i in 0..2) bulge[i] -= dot * along[i]
@@ -194,7 +194,7 @@ class HandPoser(size: HandSize) {
         for (i in 0..2) bulge[i] /= n
 
         // The last joint follows the middle one, as tendons make it do.
-        val follow = if (thumb) 1.1 else 0.55
+        val follow = if (thumb) 0.8 else 0.3
         val most = if (thumb) 0.95 else 1.9
         fun shape(a: Double): DoubleArray {
             val b = a * (1 + follow)
@@ -220,7 +220,8 @@ class HandPoser(size: HandSize) {
             val c = cos(angles[j])
             val k = sin(angles[j])
             val dir = DoubleArray(3) { along[it] * c + bulge[it] * k }
-            val up = if (thumb) doubleArrayOf(0.0, 0.0, 1.0) else DoubleArray(3) { bulge[it] * c - along[it] * k }
+            // A thumb plays on its side, so its nail looks up and away from the other fingers.
+            val up = if (thumb) column(hand, 0).let { x -> DoubleArray(3) { -x[it] * sin(LEAN[j]) + (if (it == 2) cos(LEAN[j]) else 0.0) } } else DoubleArray(3) { bulge[it] * c - along[it] * k }
             val now = frame(dir, up)
             val rest = frame(DoubleArray(3) { model.tails[first + j][it] - model.heads[first + j][it] }, doubleArrayOf(0.0, 0.0, 1.0))
             put(out, first + j, timesTransposed(now, rest), model.heads[first + j], at)
@@ -283,13 +284,16 @@ class HandPoser(size: HandSize) {
     companion object {
         /** Five neighbouring white keys, with the thumb and little finger nearer to the player. */
         private val REST_X = doubleArrayOf(-46.0, -22.5, 0.0, 22.0, 44.0)
-        private val REST_Y = doubleArrayOf(-42.0, -5.0, 0.0, -5.0, -22.0)
-        private const val MIDDLE_REACH = 157.0
+        private val REST_Y = doubleArrayOf(-45.5, -5.0, 0.0, -5.0, -22.0)
+        private const val MIDDLE_REACH = 162.5
         private const val PITCH = 6.0 * PI / 180
 
         /** How far fingers turn sideways with ease, in degrees from the line of the hand. */
         private val SPREAD_IN = doubleArrayOf(-72.0, -26.0, -14.0, -12.0, -8.0)
         private val SPREAD_OUT = doubleArrayOf(34.0, 14.0, 14.0, 20.0, 36.0)
+
+        /** How far each part of the thumb is turned onto its side. */
+        private val LEAN = doubleArrayOf(0.12, 0.36, 0.56)
 
         /** Ways to move a hand that looks for its place: along x and y, up, turning and leaning. */
         private val SHIFTS = moves(1.0 to 0, 1.0 to 1)

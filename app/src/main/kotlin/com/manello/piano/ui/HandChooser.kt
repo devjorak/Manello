@@ -94,7 +94,7 @@ internal fun HandChoices(look: HandLook, onChange: (HandLook) -> Unit) = Column 
 }
 
 private fun colourName(style: HandStyle) = when (style) {
-    HandStyle.SLIM, HandStyle.STRONG, HandStyle.GLAM, HandStyle.ANIME -> "Skin"
+    HandStyle.SLIM, HandStyle.STRONG, HandStyle.GLAM, HandStyle.GHOUL, HandStyle.ANIME -> "Skin"
     HandStyle.CARTOON -> "Glove"
     HandStyle.CAT -> "Fur"
     HandStyle.ROBOT -> "Metal"
@@ -111,6 +111,7 @@ private fun StyleTile(style: HandStyle, chosen: Boolean, onClick: () -> Unit) {
         HandStyle.SLIM -> R.drawable.hand_slim
         HandStyle.STRONG -> R.drawable.hand_strong
         HandStyle.GLAM -> R.drawable.hand_glam
+        HandStyle.GHOUL -> R.drawable.hand_ghoul
         HandStyle.ANIME -> R.drawable.hand_anime
         HandStyle.CARTOON -> R.drawable.hand_cartoon
         HandStyle.CAT -> R.drawable.hand_cat

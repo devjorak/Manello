@@ -81,7 +81,7 @@ class VideoPicture(
     private val widest = generateSequence(plan.from) { it + 0.5 }.takeWhile { it <= maxOf(plan.to, plan.from + 8) }.maxOf { song.scene.camera.viewAt(it, minWidth).second }
     private val isWide = shape == VideoShape.WIDE
     private val keyHeight = minOf(w / widest.toFloat() * KEY_LENGTH.toFloat() * 1.12f, h * if (isWide) 0.31f else 0.29f)
-    private val handRoom = if (plan.hasHands) keyHeight * (if (isWide) 0.62f else 0.88f) else h * 0.02f
+    private val handRoom = if (plan.hasHands) keyHeight * (if (isWide) 0.72f else 0.95f) else h * 0.02f
 
     /** The buttons and words of the sites cover the lowest part of an upright video. */
     private val margin = if (shape == VideoShape.TALL) h * 0.075f else 0f
@@ -125,14 +125,15 @@ class VideoPicture(
     fun DrawScope.paint(time: Double, since: Double) {
         drawImage(still)
         val v = view(time)
-        val ahead = ((keyTop - fallTop) / density / 120.0).coerceIn(1.4, 3.0)
+        val ahead = ((keyTop - fallTop) / density / 145.0).coerceIn(1.3, 2.8)
         band(fallTop, keyTop.toFloat()) {
             drawStars(time, 0.8f)
             drawLanes(v)
             drawKeyName(song.scene.keyAt(time), measurer)
-            if (plan.hasName) drawWatermark(measurer, Offset(size.width - 16.dp.toPx(), size.height - 44.dp.toPx()), size = 20f)
-            drawFalling(song.scene, time, ahead, v, measurer, labels, stage.colours)
+            drawMist(song.scene, emptyList(), time, v, stage)
+            drawFalling(song.scene, time, ahead, v, measurer, labels, stage)
             drawStrikes(song.scene, emptyList(), time, v, stage)
+            if (plan.hasName) drawWatermark(measurer, Offset(size.width - 16.dp.toPx(), size.height - 44.dp.toPx()), size = 20f)
         }
         if (sheet != null) band(fallTop - sheetHeight, fallTop) { with(sheet) { draw(time) } }
         band(keyTop.toFloat(), size.height) {
